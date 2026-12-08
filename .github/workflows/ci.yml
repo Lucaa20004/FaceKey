@@ -22,8 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: System libraries for OpenCV
-        run: sudo apt-get update && sudo apt-get install -y libgl1
+      # libgl1: OpenCV. libegl1 + libgles2: MediaPipe's native library links against
+      # EGL / OpenGL ES even when running on CPU (missing → "libEGL.so.1: cannot open").
+      - name: System libraries for OpenCV and MediaPipe
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libgles2
 
       - uses: astral-sh/setup-uv@v6
         with:
