@@ -31,17 +31,24 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [x] Tests (embedding normalization, similarity, template averaging; mock the model where needed) + real-model tests on InsightFace's sample photos
 - [x] CI downloads and caches `buffalo_l` so real-model tests run there too
 - [ ] Try `live_debug.py` with real people: check same-person vs other-person similarity and tune `identity_threshold` (team)
-- [~] Stop for review (user commits)
+- [x] Stop for review (user commits)
 
-## Phase 3 — Challenge engine (pure logic)
-- [ ] `challenge.py`: secure random generation (3 of the enabled actions, nonce, expiry, windows)
-- [ ] `verifier.py`: state machine over timestamped `FrameFeatures` (neutral → prompt → action → neutral), with checks for order, time window, too-fast reaction, specificity, single face, identity continuity
-  - Single-face check: use the **max** of MediaPipe's face count (every frame) and InsightFace's (every Nth frame). Phase 2 found MediaPipe misses small/distant faces that InsightFace detects (see `test_real_small_distant_faces_are_missed`).
-- [ ] Tests with synthetic sequences: correct sequence passes; wrong order fails; no movement (photo) fails; all actions at once fails; timeout fails; too-fast fails; second face appears fails; identity changes mid-challenge fails
-- [ ] Stop for review
+## Phase 3 — Challenge engine (pure logic)  (branch `phase-3-challenge`)
+- [x] `challenge.py`: secure random generation (3 of the enabled actions, nonce, expiry, windows)
+- [x] `verifier.py`: state machine over timestamped `FrameFeatures` (neutral → prompt → action → neutral), with checks for order, time window, too-fast reaction, specificity, single face, identity continuity
+  - [x] Single-face check uses the **max** of MediaPipe's face count (every frame) and InsightFace's (every Nth frame) — `FrameFeatures.face_count`. Phase 2 found MediaPipe misses small/distant faces that InsightFace detects.
+  - [x] Extra checks: one-frame spikes ignored (min hold), face lost too long, identity not checked often enough, stalled stream, challenge expiry, must relax after each action
+- [x] Tests with synthetic sequences: correct sequence passes; wrong order fails; no movement (photo) fails; all actions at once fails; timeout fails; too-fast fails; second face appears fails; identity changes mid-challenge fails — plus video replay, frozen-expression photo, random challenges (honest users pass, attackers fail)
+- [x] `live_debug.py`: press `c` to run a real random challenge on the webcam
+- [ ] Try challenges live (`live_debug.py`, key `c`) and tune timings/thresholds (team)
+- [x] Per-step time limit **temporarily disabled** (`challenge_step_window_s = None`): 1.5 s felt too short in live tests. Only the 30 s challenge expiry applies.
+- [ ] **Re-enable the per-step time limit** (e.g. 2.5 s) once the action scores are tuned, and before Phase 7 evaluation
+- [~] Stop for review (user commits)
 
 ## Phase 4 — Enrollment & behavior signature
 - [ ] Enrollment logic: neutral baseline, 5 reps per action, curve extraction (onset/apex/offset)
+  - Enrollment must require at least `challenge_length` enabled actions (else only the PIN fallback is possible — `NotEnoughActionsError`)
+  - The verifier already records each step's curve (`StepResult.curve`) and reaction time for the signature layer
 - [ ] `signature.py`: normalized curves, DTW distance, per-user thresholds via leave-one-out
 - [ ] `fusion.py`: hard challenge gate + weighted identity/signature score
 - [ ] Tests

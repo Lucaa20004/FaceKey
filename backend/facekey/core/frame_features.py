@@ -78,29 +78,33 @@ class FrameFeatures:
     """Numerical features extracted from one camera frame (no image data).
 
     Attributes:
-        timestamp: Capture time in seconds (monotonic clock, not wall-clock time).
-        n_faces: Number of faces detected in the frame.
+        timestamp: Capture time in seconds from a monotonic clock. In the product this
+            is the SERVER's receive time, never a time reported by the client.
+        n_faces: Number of faces MediaPipe detected in the frame.
         blendshapes: Blendshape scores (0..1) of the primary (largest) face;
-            empty when no face was found. Read-only.
-        embedding: L2-normalized identity embedding of the primary face, if computed
-            for this frame (filled in by the identity layer from Phase 2 on).
+            empty when MediaPipe found no face. Read-only.
+        embedding: L2-normalized identity embedding of the primary face, on frames
+            where the identity layer ran (every Nth frame). Read-only.
+        identity_n_faces: Number of faces InsightFace found, on the same frames as
+            ``embedding`` (``None`` when identity did not run on this frame).
     """
 
     timestamp: float
     n_faces: int
     blendshapes: Mapping[str, float] = field(default_factory=dict)
     embedding: np.ndarray | None = None
+    identity_n_faces: int | None = None
 
     def __post_init__(self) -> None:
-        """Validate the fields and freeze the blendshape mapping."""
-        if self.n_faces < 0:
-            raise ValueError("n_faces must be >= 0")
+        """Validate the fields and freeze the blendshape mapping and embedding."""
+        if self.n_faces < 0 or (self.identity_n_faces is not None and self.identity_n_faces < 0):
+            raise ValueError("face counts must be >= 0")
         if self.n_faces == 0 and self.blendshapes:
             raise ValueError("blendshapes must be empty when no face is detected")
         # Copy + read-only view so features cannot be altered after creation.
         object.__setattr__(self, "blendshapes", MappingProxyType(dict(self.blendshapes)))
         if self.embedding is not None:
-            if self.n_faces == 0:
+            if self.face_count == 0:
                 raise ValueError("embedding must be None when no face is detected")
             emb = np.array(self.embedding, dtype=np.float32)  # private copy
             if emb.ndim != 1 or emb.size == 0:
@@ -109,11 +113,20 @@ class FrameFeatures:
             object.__setattr__(self, "embedding", emb)
 
     @property
+    def face_count(self) -> int:
+        """Faces visible: the higher of MediaPipe's and InsightFace's counts.
+
+        MediaPipe misses small, distant faces that InsightFace finds, so taking the
+        maximum makes the single-face check harder to fool.
+        """
+        return max(self.n_faces, self.identity_n_faces or 0)
+
+    @property
     def has_face(self) -> bool:
         """True if at least one face is visible."""
-        return self.n_faces > 0
+        return self.face_count > 0
 
     @property
     def has_single_face(self) -> bool:
         """True if exactly one face is visible (required during a challenge)."""
-        return self.n_faces == 1
+        return self.face_count == 1

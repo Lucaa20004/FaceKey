@@ -76,3 +76,13 @@ def test_embedding_can_be_added_with_replace() -> None:
     g = dataclasses.replace(f, embedding=np.ones(3))
     assert g.embedding is not None and g.blendshapes["jawOpen"] == 0.3
     assert f.embedding is None
+
+
+def test_face_count_uses_max_of_both_detectors() -> None:
+    """A face only InsightFace sees still counts (MediaPipe misses distant faces)."""
+    f = FrameFeatures(timestamp=0.0, n_faces=1, blendshapes={"jawOpen": 0.1}, identity_n_faces=2)
+    assert f.face_count == 2 and not f.has_single_face
+    g = FrameFeatures(timestamp=0.0, n_faces=0, embedding=np.ones(3), identity_n_faces=1)
+    assert g.face_count == 1 and g.has_face
+    with pytest.raises(ValueError):
+        FrameFeatures(timestamp=0.0, n_faces=1, identity_n_faces=-1)
