@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     """Min cosine similarity to the enrolled template (initial default)."""
     identity_check_every_n_frames: int = Field(5, ge=1)
     """Re-check identity and single-face constraint every N frames."""
+    identity_det_size: int = Field(640, ge=160, le=1280, multiple_of=32)
+    """Input size (pixels, square) of InsightFace's face detector."""
+    identity_det_threshold: float = Field(0.5, gt=0.0, lt=1.0)
+    """Min confidence for InsightFace to accept a detected face."""
 
     # -------------------------------------------------------------- enrollment
     enrollment_identity_frames: int = Field(20, ge=1)
@@ -115,6 +119,11 @@ class Settings(BaseSettings):
     def face_landmarker_path(self) -> Path:
         """Absolute path of the MediaPipe Face Landmarker model file."""
         return self.models_dir / self.face_landmarker_filename
+
+    @property
+    def insightface_model_dir(self) -> Path:
+        """Folder where InsightFace unpacks its model pack (``<models_dir>/models/<name>``)."""
+        return self.models_dir / "models" / self.insightface_model_name
 
 
 @lru_cache

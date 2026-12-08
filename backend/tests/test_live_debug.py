@@ -8,6 +8,7 @@ import numpy as np
 from facekey.config import Settings
 from facekey.core.actions import ActionId, score_all
 from facekey.core.frame_features import FrameFeatures
+from facekey.core.identity import FaceEmbedding, l2_normalize
 from tests.synthetic import neutral, pose
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "live_debug.py"
@@ -39,3 +40,88 @@ def test_draw_panel_and_compose_shapes() -> None:
         frame = np.zeros((480, 640, 3), np.uint8)
         canvas = live_debug.compose(frame, panel, mirror=True)
         assert canvas.shape == (480, 640 + live_debug.PANEL_WIDTH, 3)
+
+
+class FakeEmbedder:
+    """Returns a scripted list of faces for each call (no model)."""
+
+    def __init__(self, faces: list) -> None:
+        """Faces to return from every embed_all() call."""
+        self.faces = faces
+        self.calls = 0
+
+    def embed_all(self, image_bgr: np.ndarray) -> list:
+        """Count the call and return the scripted faces."""
+        self.calls += 1
+        return self.faces
+
+
+def face_with(embedding: np.ndarray) -> FaceEmbedding:
+    """A FaceEmbedding with the given (normalized) embedding."""
+    return FaceEmbedding(l2_normalize(embedding), (0.0, 0.0, 10.0, 10.0), 0.9)
+
+
+FRAME = np.zeros((480, 640, 3), np.uint8)
+
+
+def test_identity_capture_then_match_and_mismatch() -> None:
+    """Capture builds a template; later frames match (same face) or not (other face)."""
+    me, other = np.eye(8)[0], np.eye(8)[1]
+    fake = FakeEmbedder([face_with(me)])
+    monitor = live_debug.IdentityMonitor(fake, SETTINGS)
+    monitor.start_capture()
+    for _ in range(SETTINGS.enrollment_identity_frames):
+        monitor.update(FRAME)
+    assert monitor.template is not None and not monitor.capturing
+    for _ in range(SETTINGS.identity_check_every_n_frames):
+        monitor.update(FRAME)
+    assert monitor.is_match()
+    fake.faces = [face_with(other)]
+    for _ in range(SETTINGS.identity_check_every_n_frames):
+        monitor.update(FRAME)
+    assert monitor.similarity is not None and not monitor.is_match()
+
+
+def test_identity_capture_skips_frames_without_exactly_one_face() -> None:
+    """Frames with zero or two faces are not used for the template."""
+    fake = FakeEmbedder([])
+    monitor = live_debug.IdentityMonitor(fake, SETTINGS)
+    monitor.start_capture()
+    monitor.update(FRAME)
+    fake.faces = [face_with(np.ones(8)), face_with(np.ones(8))]
+    monitor.update(FRAME)
+    assert monitor.builder is not None and monitor.builder.count == 0
+
+
+def test_identity_checks_only_every_n_frames() -> None:
+    """After capture, the model runs once per identity_check_every_n_frames frames."""
+    fake = FakeEmbedder([face_with(np.ones(8))])
+    monitor = live_debug.IdentityMonitor(fake, SETTINGS)
+    monitor.template = l2_normalize(np.ones(8))
+    n = SETTINGS.identity_check_every_n_frames
+    for _ in range(n * 3):
+        monitor.update(FRAME)
+    assert fake.calls == 3
+
+
+def test_identity_clear_forgets_template() -> None:
+    """'x' clears the template and similarity."""
+    monitor = live_debug.IdentityMonitor(FakeEmbedder([]), SETTINGS)
+    monitor.template, monitor.similarity = l2_normalize(np.ones(8)), 0.9
+    monitor.clear()
+    assert monitor.template is None and monitor.similarity is None
+
+
+def test_draw_panel_with_identity_states() -> None:
+    """The panel renders in every identity state without errors."""
+    features = FrameFeatures(timestamp=0.0, n_faces=1, blendshapes=pose("SMILE"))
+    monitor = live_debug.IdentityMonitor(FakeEmbedder([]), SETTINGS)
+    states = [None, monitor]
+    for state in states:
+        live_debug.draw_panel(480, features, 15.0, SETTINGS, False, state)
+    monitor.start_capture()
+    live_debug.draw_panel(480, features, 15.0, SETTINGS, False, monitor)
+    monitor.clear()
+    monitor.template, monitor.similarity = l2_normalize(np.ones(8)), 0.7
+    panel = live_debug.draw_panel(480, features, 15.0, SETTINGS, False, monitor)
+    assert panel.shape[1] == live_debug.PANEL_WIDTH
