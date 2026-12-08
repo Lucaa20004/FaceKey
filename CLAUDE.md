@@ -53,6 +53,9 @@ Note: on this machine the system `python` is broken; always use `uv run python .
 - At the end of each phase: run `make check` (tests + lint), summarize what was done and how to run it, then **stop and wait for approval** before starting the next phase.
 - Never commit/stage model files, `.env`, databases (`*.db`, `*.sqlite`) or recorded videos/`data/`.
 
+## Temporary deviations from the brief
+- **Per-step time limit disabled:** `challenge_step_window_s` defaults to `None` (user request, while action scores are untuned). Only the overall `challenge_expiry_s` applies. Must be re-enabled (e.g. 2.5 s) before evaluation; tracked in TODO.md. Don't silently change it back, and don't remove this note until it is re-enabled.
+
 ## Merge rules (see CONTRIBUTING.md)
 A branch may be merged into `main` only through a pull request, and only when:
 1. it has **no merge conflicts** with `main` (resolve them first, then re-run the checks);

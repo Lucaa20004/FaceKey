@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 2** — facial action detection (MediaPipe → 6 action scores) and the identity layer (InsightFace face recognition), both visible in a live debug window. The challenge logic comes next.
+> Status: **Phase 3** — action detection, identity layer and the challenge engine (random 3-action challenge + verifier), all usable in a live debug window. Behavior signature, storage, API and the web flows come next.
 
 ## Prerequisites
 
@@ -72,7 +72,8 @@ uv run python scripts/live_debug.py        # or: make debug
 - **Bar colours:** grey means below the activation threshold. Green means the action is detected and the conflicting actions are low. Orange means it's detected but a conflicting action is also high, so it would fail the specificity check.
 - **Tick marks:** white marks the neutral level, red marks the minimum activation threshold.
 - **Identity:** press `e` and look at the camera. It captures a template from 20 frames, kept in memory only. The identity bar then shows how similar the current face is to that template: green with MATCH at or above `identity_threshold` (red tick), red below it. Let someone else look in to see it drop. `x` clears the template.
-- **Keys:** `e` capture template, `x` clear it, `b` raw blendshape values, `m` toggle mirroring, `q`/`Esc` quit.
+- **Challenge:** press `c` (capture a template with `e` first) to run a real random 3-action challenge. The current instruction appears above the video, then PASSED or FAILED with the reason. Reaction times per step are printed in the terminal.
+- **Keys:** `e` capture template, `x` clear it, `c` start a challenge, `b` raw blendshape values, `m` toggle mirroring, `q`/`Esc` quit.
 - `--no-identity` skips loading face recognition for a faster start.
 - Nothing is recorded or saved.
 
@@ -94,6 +95,8 @@ npm run build                 # type-check + production build
 Or `make test` / `make lint` / `make format`.
 
 ## Configuration
+
+> ⚠️ **Temporarily disabled: per-step time limit.** `challenge_step_window_s` defaults to `None`, so after a prompt there is no limit on how long the user may take to perform the action. The brief's 1.5 s felt too short during live testing while the action scores are still untuned. Every challenge still ends at the overall expiry (`challenge_expiry_s`, 30 s), so a photo fails with `EXPIRED` instead of `TIMEOUT`. Re-enable it before the evaluation (Phase 7) by setting e.g. `FACEKEY_CHALLENGE_STEP_WINDOW_S=2.5`. The window limits how long an attacker has to respond to a prompt, for example with a real-time deepfake.
 
 All thresholds, weights and timings are in [`backend/facekey/config.py`](backend/facekey/config.py) and can be overridden in `backend/.env` with the `FACEKEY_` prefix (see [`backend/.env.example`](backend/.env.example)).
 

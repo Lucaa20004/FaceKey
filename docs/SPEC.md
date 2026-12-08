@@ -82,7 +82,7 @@ Beware of camera mirroring when interpreting left/right blendshapes.
 2. Server checks **identity** on the first frames (cosine similarity ≥ threshold), then re-checks **every ~5th frame** that it is the same person and that **exactly one face** is visible.
 3. For each step the server tells the client which instruction to show (after a small random delay). The user must:
    - start from neutral;
-   - reach the action's threshold inside the window (default ~1.5 s, configurable);
+   - reach the action's threshold inside the window (brief: ~1.5 s, configurable; **currently disabled**, see the note in §4.3);
    - not react impossibly fast (reaction < ~150 ms is suspicious → fail);
    - keep conflicting actions low (**specificity check**: "doing every face at once" fails);
    - return to neutral before the next step.
@@ -92,6 +92,30 @@ Beware of camera mirroring when interpreting left/right blendshapes.
 
 ### 4.3 Verifier architecture
 The verification logic is a **pure-Python state machine that consumes timestamped `FrameFeatures`** (timestamp, face count, blendshapes, optional embedding). It contains no FastAPI and no camera access. This makes it unit-testable with synthetic data and lets the evaluation harness feed recorded videos through exactly the same code.
+
+Timestamps are the **server's** monotonic receive time, never a time sent by the client.
+
+**States per step:** `WAIT_NEUTRAL` → (neutral for `neutral_min_duration_s`) → `DELAY` (random prompt delay, must stay neutral; moving restarts the wait) → `ACTION` (prompt shown) → (target ≥ threshold within the window, held for `action_min_hold_s`) → `RETURN_NEUTRAL` → next step's `DELAY`, or `PASSED`. With an identity template the verifier starts in `IDENTIFYING` until a matching embedding arrives.
+
+**Failure reasons** (any one ends the challenge):
+
+| Reason | When |
+|---|---|
+| `EXPIRED` | overall challenge time limit passed |
+| `FRAME_GAP` | no frame for more than `max_frame_gap_s` |
+| `MULTIPLE_FACES` | face count > 1 (max of MediaPipe and InsightFace counts) |
+| `FACE_LOST` | no face for more than `face_lost_max_s` (no-face frames never count as neutral) |
+| `IDENTITY_MISMATCH` | an embedding's similarity to the template < `identity_threshold` |
+| `IDENTITY_NOT_CHECKED` | no embedding for more than `identity_max_gap_s` |
+| `NO_NEUTRAL` | face not neutral (before a prompt / after an action) within `neutral_timeout_s` |
+| `WRONG_ACTION` | a conflicting action reached its threshold while the target was still neutral |
+| `TOO_FAST` | movement started < `challenge_min_reaction_s` after the prompt |
+| `NOT_SPECIFIC` | a conflicting action ≥ `specificity_max_conflict` while the target was active |
+| `TIMEOUT` | target not reached within the step window (or only as a one-frame spike). *Not raised while the window is disabled.* |
+
+Each completed step records prompt/onset/reach/completion times, peak score, max conflict and the activation **curve** (seconds since prompt, score), used by the behavior layer (Phase 4).
+
+> ⚠️ **Temporarily disabled: per-step time limit.** `challenge_step_window_s` defaults to `None`, so after a prompt there is no limit on how long the user may take to perform the action. The brief's 1.5 s felt too short during live testing while the action scores are still untuned. Every challenge still ends at the overall expiry (`challenge_expiry_s`, 30 s), so a photo fails with `EXPIRED` instead of `TIMEOUT`. Re-enable it before the evaluation (Phase 7) by setting e.g. `FACEKEY_CHALLENGE_STEP_WINDOW_S=2.5`. The window limits how long an attacker has to respond to a prompt, for example with a real-time deepfake.
 
 ## 5. Repository structure
 

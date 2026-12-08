@@ -11,7 +11,7 @@ def test_defaults_match_spec() -> None:
     s = Settings()
     assert s.host == "127.0.0.1"
     assert s.challenge_length == 3
-    assert s.challenge_step_window_s == 1.5
+    assert s.challenge_step_window_s is None  # per-step limit temporarily disabled
     assert s.challenge_min_reaction_s == 0.15
     assert s.identity_check_every_n_frames == 5
     assert s.enrollment_reps_per_action == 5
@@ -41,12 +41,21 @@ def test_empty_env_value_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         {"fusion_weight_identity": 0.7, "fusion_weight_signature": 0.4},
         {"challenge_prompt_delay_min_s": 2.0, "challenge_prompt_delay_max_s": 1.0},
-        {"challenge_min_reaction_s": 2.0},
+        {"challenge_min_reaction_s": 2.0, "challenge_step_window_s": 1.5},
         {"challenge_length": 7},
         {"identity_threshold": 1.5},
+        {"activation_threshold_min": 0.2, "neutral_max_activation": 0.2},
     ],
 )
 def test_invalid_settings_rejected(overrides: dict) -> None:
     """Out-of-range or contradictory settings are rejected."""
     with pytest.raises(ValidationError):
         Settings(**overrides)
+
+
+def test_step_window_can_be_re_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The disabled per-step window comes back by setting the variable."""
+    monkeypatch.setenv("FACEKEY_CHALLENGE_STEP_WINDOW_S", "2.5")
+    assert Settings().challenge_step_window_s == 2.5
+    monkeypatch.setenv("FACEKEY_CHALLENGE_STEP_WINDOW_S", "")
+    assert Settings().challenge_step_window_s is None

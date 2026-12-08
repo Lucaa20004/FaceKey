@@ -9,7 +9,7 @@ Usage (from ``backend/``)::
                                         [--no-identity]
 
 Keys: ``q``/``Esc`` quit · ``e`` capture an identity template · ``x`` clear it ·
-``b`` show raw blendshape values · ``m`` toggle mirroring.
+``c`` start a random challenge · ``b`` show raw blendshape values · ``m`` toggle mirroring.
 
 Action bars: grey = below the minimum activation threshold, green = above it with
 conflicting actions low, orange = above it but a conflicting action is also high
@@ -17,12 +17,18 @@ conflicting actions low, orange = above it but a conflicting action is also high
 
 Identity bar: cosine similarity between the current face and the captured template,
 green when it reaches ``identity_threshold`` (red tick), red below it. It is updated
-every ``identity_check_every_n_frames`` frames, like the real verifier will do.
+every ``identity_check_every_n_frames`` frames, like the real verifier does.
+
+Challenge (``c``): runs the real :class:`ChallengeVerifier` on the live stream with a
+random 3-action challenge, showing each prompt on top of the video and the verdict
+(with the failure reason) at the end. Per-step reaction times are printed to the
+console. Uses the captured template when identity is enabled (capture it first).
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 import time
 from pathlib import Path
@@ -36,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from facekey.config import Settings, get_settings  # noqa: E402
 from facekey.core.actions import ACTIONS, ActionId, is_specific, score_all  # noqa: E402
+from facekey.core.challenge import Challenge, generate_challenge  # noqa: E402
 from facekey.core.face_analyzer import FaceAnalyzer  # noqa: E402
 from facekey.core.frame_features import FrameFeatures  # noqa: E402
 from facekey.core.identity import (  # noqa: E402
@@ -44,6 +51,11 @@ from facekey.core.identity import (  # noqa: E402
     TemplateBuilder,
     cosine_similarity,
     is_same_person,
+)
+from facekey.core.verifier import (  # noqa: E402
+    ChallengeVerifier,
+    VerifierResult,
+    VerifierUpdate,
 )
 
 WINDOW = "FaceKey live debug (q to quit)"
@@ -97,26 +109,103 @@ class IdentityMonitor:
         """Forget the template (and any capture in progress)."""
         self.builder, self.template, self.similarity = None, None, None
 
-    def update(self, frame_bgr: np.ndarray) -> None:
-        """Process one frame: add it to the capture, or re-check similarity every N frames."""
+    def update(self, frame_bgr: np.ndarray) -> list[FaceEmbedding] | None:
+        """Process one frame: add it to the capture, or re-check similarity every N frames.
+
+        Returns the faces found when the model ran on this frame, else ``None``.
+        """
         self._frame += 1
         if self.builder is not None:
             faces = self.embedder.embed_all(frame_bgr)
             self.n_faces = len(faces)
             if len(faces) == 1 and self.builder.add(faces[0].embedding):
                 self.template, self.builder = self.builder.build(), None
-            return
+            return faces
         if self.template is None or self._frame % self.settings.identity_check_every_n_frames:
-            return
+            return None
         faces = self.embedder.embed_all(frame_bgr)
         self.n_faces = len(faces)
         self.similarity = cosine_similarity(faces[0].embedding, self.template) if faces else None
+        return faces
 
     def is_match(self) -> bool:
         """True if the last similarity reached the identity threshold."""
         return self.similarity is not None and is_same_person(
             self.similarity, self.settings.identity_threshold
         )
+
+
+class ChallengeSession:
+    """One live challenge started from the debug window (dev only)."""
+
+    SHOW_RESULT_S = 4.0
+    """How long the verdict stays on screen."""
+
+    def __init__(
+        self, settings: Settings, template: np.ndarray | None, challenge: Challenge | None = None
+    ) -> None:
+        """Create a random challenge over all six actions and its verifier."""
+        self.challenge = challenge or generate_challenge(list(ActionId), settings, time.monotonic())
+        self.verifier = ChallengeVerifier(self.challenge, settings, template)
+        self.update: VerifierUpdate | None = None
+        self.finished_at: float | None = None
+
+    def feed(self, features: FrameFeatures) -> VerifierUpdate:
+        """Give one frame to the verifier; remember when it finished."""
+        self.update = self.verifier.process(features)
+        if self.update.finished and self.finished_at is None:
+            self.finished_at = features.timestamp
+        return self.update
+
+    def done_showing(self, now: float) -> bool:
+        """True once the verdict has been on screen long enough."""
+        return self.finished_at is not None and now - self.finished_at > self.SHOW_RESULT_S
+
+
+def with_identity(features: FrameFeatures, faces: list[FaceEmbedding] | None) -> FrameFeatures:
+    """Attach the identity layer's embedding and face count to a frame (when it ran)."""
+    if faces is None:
+        return features
+    return dataclasses.replace(
+        features,
+        embedding=faces[0].embedding if faces else None,
+        identity_n_faces=len(faces),
+    )
+
+
+def describe_result(result: VerifierResult) -> str:
+    """Multi-line console summary of a finished challenge (timings, peaks, reason)."""
+    verdict = "PASSED" if result.passed else f"FAILED: {result.reason} ({result.detail})"
+    lines = [f"Challenge {verdict} in {result.duration_s:.1f}s"]
+    for step in result.steps:
+        lines.append(
+            f"  {step.action:<15} reaction {step.reaction_time_s * 1000:4.0f} ms  "
+            f"peak {step.peak_score:.2f}  max conflict {step.max_conflict:.2f}"
+        )
+    if result.identity_similarities:
+        lines.append(f"  identity similarity min {min(result.identity_similarities):.2f}")
+    return "\n".join(lines)
+
+
+def draw_challenge_overlay(canvas: np.ndarray, view_width: int, session: ChallengeSession) -> None:
+    """Draw the current prompt (or the verdict) in a band over the top of the video."""
+    update = session.update
+    cv2.rectangle(canvas, (0, 0), (view_width, 70), (0, 0, 0), -1)
+    if update is None:
+        title, subtitle, color = "Look at the camera", "", WHITE
+    elif update.result is not None:
+        result = update.result
+        if result.passed:
+            title, subtitle, color = "PASSED", f"{result.duration_s:.1f}s", GREEN
+        else:
+            title, subtitle, color = f"FAILED: {result.reason}", result.detail, RED
+    else:
+        title = update.message
+        subtitle = f"step {min(update.step_index + 1, update.n_steps)}/{update.n_steps}"
+        color = ORANGE if update.state == "ACTION" else WHITE
+    (w, _), _ = cv2.getTextSize(title, FONT, 1.1, 2)
+    cv2.putText(canvas, title, ((view_width - w) // 2, 38), FONT, 1.1, color, 2, cv2.LINE_AA)
+    cv2.putText(canvas, subtitle, (12, 62), FONT, 0.5, GREY, 1, cv2.LINE_AA)
 
 
 def open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
@@ -240,6 +329,7 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
         identity = IdentityMonitor(FaceEmbedder.from_settings(settings), settings)
     cap = open_camera(camera, width, height)
     show_raw, mirror = False, True
+    session: ChallengeSession | None = None
     fps, last = 0.0, time.monotonic()
     try:
         with FaceAnalyzer.from_settings(settings) as analyzer:
@@ -251,11 +341,20 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
                 # Analyze the unmirrored frame (what the backend will receive).
                 features = analyzer.analyze_bgr(frame, now)
                 if identity is not None:
-                    identity.update(frame)
+                    features = with_identity(features, identity.update(frame))
+                if session is not None:
+                    update = session.feed(features)
+                    if update.finished and session.finished_at == now:
+                        print(describe_result(update.result))
+                    if session.done_showing(now):
+                        session = None
                 fps = 0.9 * fps + 0.1 / max(now - last, 1e-6)
                 last = now
                 panel = draw_panel(frame.shape[0], features, fps, settings, show_raw, identity)
-                cv2.imshow(WINDOW, compose(frame, panel, mirror))
+                canvas = compose(frame, panel, mirror)
+                if session is not None:
+                    draw_challenge_overlay(canvas, frame.shape[1], session)
+                cv2.imshow(WINDOW, canvas)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
                     break
@@ -267,6 +366,13 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
                     identity.start_capture()
                 if identity is not None and key == ord("x"):
                     identity.clear()
+                if key == ord("c") and session is None:
+                    if identity is not None and identity.template is None:
+                        print("Capture an identity template first (press 'e').")
+                    else:
+                        template = identity.template if identity is not None else None
+                        session = ChallengeSession(settings, template)
+                        print(f"Challenge started (nonce {session.challenge.nonce[:8]}...)")
     finally:
         cap.release()
         cv2.destroyAllWindows()

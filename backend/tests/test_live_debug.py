@@ -9,7 +9,7 @@ from facekey.config import Settings
 from facekey.core.actions import ActionId, score_all
 from facekey.core.frame_features import FrameFeatures
 from facekey.core.identity import FaceEmbedding, l2_normalize
-from tests.synthetic import neutral, pose
+from tests.synthetic import ME, Person, neutral, pose, simulate
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "live_debug.py"
 _spec = importlib.util.spec_from_file_location("live_debug", _SCRIPT)
@@ -125,3 +125,54 @@ def test_draw_panel_with_identity_states() -> None:
     monitor.template, monitor.similarity = l2_normalize(np.ones(8)), 0.7
     panel = live_debug.draw_panel(480, features, 15.0, SETTINGS, False, monitor)
     assert panel.shape[1] == live_debug.PANEL_WIDTH
+
+
+# ------------------------------------------------------------------ challenge mode
+def test_with_identity_attaches_embedding_and_count() -> None:
+    """When identity ran, its embedding and face count are added to the frame."""
+    features = FrameFeatures(timestamp=1.0, n_faces=1, blendshapes=neutral())
+    assert live_debug.with_identity(features, None) is features
+    faces = [face_with(np.ones(8)), face_with(np.ones(8))]
+    enriched = live_debug.with_identity(features, faces)
+    assert enriched.identity_n_faces == 2 and enriched.embedding is not None
+    assert not enriched.has_single_face
+    none_found = live_debug.with_identity(features, [])
+    assert none_found.identity_n_faces == 0 and none_found.embedding is None
+
+
+def test_challenge_session_runs_real_verifier() -> None:
+    """A live session passes for an honest simulated user and stays on screen a while."""
+    session = live_debug.ChallengeSession(SETTINGS, template=ME)
+
+    class Adapter:
+        """Lets simulate() drive the session like a verifier."""
+
+        process = staticmethod(session.feed)
+
+        @property
+        def current_step(self):
+            """The session verifier's current step."""
+            return session.verifier.current_step
+
+    result, _ = simulate(Adapter(), Person(), start=session.challenge.created_at)
+    assert result.passed, result
+    assert session.finished_at is not None
+    assert not session.done_showing(session.finished_at + 1.0)
+    assert session.done_showing(session.finished_at + live_debug.ChallengeSession.SHOW_RESULT_S + 1)
+    summary = live_debug.describe_result(result)
+    assert summary.startswith("Challenge PASSED")
+    assert summary.count("reaction") == 3
+
+
+def test_challenge_overlay_draws_every_state() -> None:
+    """The overlay renders before the first frame, while running, and after the verdict."""
+    canvas = np.zeros((480, 640 + live_debug.PANEL_WIDTH, 3), np.uint8)
+    session = live_debug.ChallengeSession(SETTINGS, template=None)
+    live_debug.draw_challenge_overlay(canvas, 640, session)
+    t = session.challenge.created_at
+    session.feed(FrameFeatures(timestamp=t, n_faces=1, blendshapes=neutral()))
+    live_debug.draw_challenge_overlay(canvas, 640, session)
+    session.feed(FrameFeatures(timestamp=t + 0.1, n_faces=2, blendshapes=neutral()))
+    assert session.update is not None and session.update.finished
+    live_debug.draw_challenge_overlay(canvas, 640, session)
+    assert canvas[:70, :640].any()

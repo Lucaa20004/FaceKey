@@ -82,8 +82,16 @@ class Settings(BaseSettings):
     challenge_length: int = Field(3, ge=1, le=6)
     """Number of distinct actions per challenge (3 of 6 → 120 sequences)."""
     challenge_expiry_s: float = Field(30.0, gt=0)
-    challenge_step_window_s: float = Field(1.5, gt=0)
-    """Time allowed to reach the action threshold after the prompt is shown."""
+    challenge_step_window_s: float | None = Field(None, gt=0)
+    """Time allowed to reach the action threshold after the prompt is shown.
+
+    TEMPORARILY DISABLED (``None`` = no per-step time limit) while the action scores
+    are being tuned: 1.5 s felt too short in live testing. The overall
+    ``challenge_expiry_s`` still ends every challenge. A per-step limit is part of the
+    security design (it limits how long an attacker has to respond to a prompt), so
+    set this again (e.g. ``FACEKEY_CHALLENGE_STEP_WINDOW_S=2.5``) before evaluation.
+    See TODO.md.
+    """
     challenge_min_reaction_s: float = Field(0.15, ge=0)
     """Reactions faster than this are physiologically implausible → fail."""
     challenge_prompt_delay_min_s: float = Field(0.3, ge=0)
@@ -93,6 +101,20 @@ class Settings(BaseSettings):
     """All action scores must be below this to count as 'neutral' (initial default)."""
     specificity_max_conflict: float = Field(0.4, ge=0.0, le=1.0)
     """Conflicting actions must stay below this during a step (initial default)."""
+    challenge_nonce_bytes: int = Field(32, ge=16)
+    """Random bytes in each challenge nonce (32 bytes ≈ 10^77 possibilities)."""
+    neutral_min_duration_s: float = Field(0.2, ge=0)
+    """How long the face must stay neutral before a prompt (and after an action)."""
+    neutral_timeout_s: float = Field(3.0, gt=0)
+    """Max time to reach (or return to) a neutral face before the challenge fails."""
+    action_min_hold_s: float = Field(0.1, ge=0)
+    """The action must stay above its threshold this long (filters one-frame spikes)."""
+    face_lost_max_s: float = Field(0.5, gt=0)
+    """Max continuous time with no face visible before the challenge fails."""
+    identity_max_gap_s: float = Field(1.0, gt=0)
+    """Max time between two identity checks (embeddings) before the challenge fails."""
+    max_frame_gap_s: float = Field(0.5, gt=0)
+    """Max time between two frames; larger gaps (stalled/throttled stream) fail."""
 
     # ------------------------------------------------------------------ fusion
     fusion_weight_identity: float = Field(0.6, ge=0.0, le=1.0)
@@ -109,8 +131,11 @@ class Settings(BaseSettings):
         """Reject combinations of values that contradict each other."""
         if self.challenge_prompt_delay_min_s > self.challenge_prompt_delay_max_s:
             raise ValueError("challenge_prompt_delay_min_s must be <= challenge_prompt_delay_max_s")
-        if self.challenge_min_reaction_s >= self.challenge_step_window_s:
+        window = self.challenge_step_window_s
+        if window is not None and self.challenge_min_reaction_s >= window:
             raise ValueError("challenge_min_reaction_s must be < challenge_step_window_s")
+        if self.activation_threshold_min <= self.neutral_max_activation:
+            raise ValueError("activation_threshold_min must be > neutral_max_activation")
         if abs(self.fusion_weight_identity + self.fusion_weight_signature - 1.0) > 1e-6:
             raise ValueError("fusion weights must sum to 1.0")
         return self
