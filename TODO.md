@@ -11,15 +11,18 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [x] pytest + ruff configured; one passing test
 - [x] Frontend skeleton: Vite + React + TS + Tailwind, a page that shows the webcam feed and calls `/health`
 - [x] README: how to install and run backend and frontend
-- [~] Stop for review (user commits)
+- [x] Stop for review (user commits)
 
-## Phase 1 — Facial action detection
-- [ ] `FrameFeatures` dataclass
-- [ ] `face_analyzer.py`: MediaPipe Face Landmarker in VIDEO mode → face count + 52 blendshapes per frame
-- [ ] `actions.py`: the 6 actions with scoring and conflict lists
-- [ ] `scripts/live_debug.py`: webcam window showing the score of each action live (to tune by hand)
-- [ ] Unit tests for action scoring with synthetic blendshape dictionaries
-- [ ] Stop for review
+## Phase 1 — Facial action detection  (branch `phase-1-action-detection`)
+- [x] `FrameFeatures` dataclass
+- [x] `face_analyzer.py`: MediaPipe Face Landmarker in VIDEO mode → face count + 52 blendshapes per frame
+- [x] `actions.py`: the 6 actions with scoring and conflict lists
+- [x] `scripts/live_debug.py`: webcam window showing the score of each action live (to tune by hand)
+- [x] Unit tests for action scoring with synthetic blendshape dictionaries
+- [x] Merge rules: CI workflow (tests + lint on every PR), PR template, CONTRIBUTING.md, `make check`
+- [x] Short docstring on every function (enforced by ruff `D1`)
+- [ ] Hand-tune `SCORE_RANGES` and conflict lists with `live_debug.py` on real faces (team)
+- [~] Stop for review (user commits)
 
 ## Phase 2 — Identity layer
 - [ ] `identity.py`: InsightFace face detection + ArcFace embedding, cosine similarity
@@ -73,5 +76,6 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [ ] Depth camera support (e.g. iPhone TrueDepth / ARKit) against flat attacks
 - [ ] Injection-attack mitigations (virtual camera detection, signed capture) — document as a known limitation if not done
 - [ ] Mobile version (on-device MediaPipe)
-- [ ] Docker Compose for one-command start; GitHub Actions CI running tests and lint
+- [ ] Docker Compose for one-command start
+- [x] GitHub Actions CI running tests and lint (added in Phase 1)
 - [ ] `docs/ARCHITECTURE.md`: components + data flow diagram (mermaid)

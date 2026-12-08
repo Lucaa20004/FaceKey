@@ -1,6 +1,7 @@
 import { useCamera } from './hooks/useCamera'
 import { useHealth, type HealthState } from './hooks/useHealth'
 
+/** Coloured pill showing whether the backend is reachable and its models are present. */
 function HealthBadge({ state }: { state: HealthState }) {
   if (state.status === 'loading') {
     return <span className="rounded-full bg-slate-700 px-3 py-1 text-sm">Backend: checking…</span>
@@ -27,6 +28,7 @@ function HealthBadge({ state }: { state: HealthState }) {
   )
 }
 
+/** Main page: header with backend status and the live webcam preview. */
 export default function App() {
   const health = useHealth()
   const { videoRef, state: camera } = useCamera()

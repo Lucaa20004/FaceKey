@@ -7,6 +7,7 @@ from facekey.config import Settings
 
 
 def test_defaults_match_spec() -> None:
+    """Defaults equal the values in docs/SPEC.md."""
     s = Settings()
     assert s.host == "127.0.0.1"
     assert s.challenge_length == 3
@@ -19,6 +20,7 @@ def test_defaults_match_spec() -> None:
 
 
 def test_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FACEKEY_* variables override defaults; the key stays secret in repr."""
     monkeypatch.setenv("FACEKEY_CHALLENGE_STEP_WINDOW_S", "2.0")
     monkeypatch.setenv("FACEKEY_ENCRYPTION_KEY", "secret")
     s = Settings()
@@ -29,6 +31,7 @@ def test_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_empty_env_value_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty variable (as in .env.example) falls back to the default."""
     monkeypatch.setenv("FACEKEY_ENCRYPTION_KEY", "")
     assert Settings().encryption_key is None
 
@@ -44,5 +47,6 @@ def test_empty_env_value_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_invalid_settings_rejected(overrides: dict) -> None:
+    """Out-of-range or contradictory settings are rejected."""
     with pytest.raises(ValidationError):
         Settings(**overrides)

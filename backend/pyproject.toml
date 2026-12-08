@@ -7,6 +7,8 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",
+    "mediapipe>=1.3.0",
+    "numpy>=2.4.6",
 ]
 
 [dependency-groups]
@@ -43,7 +45,11 @@ select = [
     "UP",  # pyupgrade
     "SIM", # simplify
     "S",   # bandit (security) — e.g. flags use of `random` for security
+    "D1",  # every module, class and function must have a docstring
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"] # assert is fine in tests
