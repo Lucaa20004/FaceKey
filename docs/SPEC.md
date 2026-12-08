@@ -1,0 +1,147 @@
+# FaceKey — Specification
+
+## 1. Overview
+FaceKey is a **multi-layer face authentication system** that uses **voluntary facial actions as an extra security layer** on top of face recognition.
+
+Face recognition alone can be fooled by a printed photo, a video replay, a mask or a deepfake. FaceKey adds a **random facial-action challenge**: after identity is verified, the user performs a short, unpredictable sequence of facial actions (e.g. *smile → raise eyebrows → open mouth*). A photo or pre-recorded video cannot answer a challenge it could not predict.
+
+### 1.1 The three layers
+
+| Layer | Question | Mechanism |
+|---|---|---|
+| 1. Identity | Who are you? | ArcFace face embedding compared with the enrolled template (cosine similarity). |
+| 2. Liveness | Are you live? | Random challenge: 3 distinct actions out of 6, random order (6·5·4 = 120 sequences). Each action must be detected in the right order and time window. |
+| 3. Behavior | Is it really you? | The intensity/timing curve of each performed action is compared with the user's enrolled "expression signature" using Dynamic Time Warping (DTW). |
+
+### 1.2 Core design principle
+**FaceKey verifies voluntary facial ACTIONS, never EMOTIONS.** A smile is a muscle movement performed on request, not evidence that the user is happy. There is no emotion classification anywhere in the product. (Barrett et al., 2019: emotions cannot be reliably inferred from facial movements.)
+
+### 1.3 Non-functional requirements
+- **Privacy by design:** raw frames are processed in memory and discarded; no frames or video are written to disk in the product flow. Only encrypted numerical templates are stored.
+- **Local execution:** the backend runs on the user's machine (localhost); face data does not leave the device.
+- **Risk-based use:** the challenge protects high-risk actions (e.g. confirming a money transfer on a demo page), not every login.
+- **Accessibility:** users can disable actions they cannot perform (e.g. facial palsy) at enrollment; a PIN fallback exists.
+- **Server never trusts the client:** the browser only sends frames. All detection, timing and decisions are on the backend. The client never chooses the challenge and never reports "passed".
+- **Configurability:** every threshold, weight and timing is defined in `config.py` and overridable via `.env`.
+
+## 2. Technology stack
+
+**Backend (Python 3.11, managed with uv / `pyproject.toml`)**
+- FastAPI + Uvicorn; WebSockets for frame streaming
+- MediaPipe Face Landmarker (Tasks API, `face_landmarker.task`, `output_face_blendshapes=True`) → 52 ARKit-style blendshape scores (0–1) per frame, approximating FACS action units
+- InsightFace `buffalo_l` (ArcFace) on onnxruntime CPU for identity embeddings
+- numpy, opencv-python-headless (frame decoding)
+- DTW in numpy (or `dtaidistance`)
+- SQLite via SQLModel
+- cryptography (Fernet) for template encryption; key from environment
+- pydantic-settings (`.env`)
+- pytest, ruff
+
+**Frontend**
+- React + TypeScript + Vite, Tailwind CSS
+- Camera via `getUserMedia`; frames drawn to a canvas, encoded as JPEG (~640×480, ~15 fps), sent over WebSocket
+- Dev-only debug overlay with live blendshape/action bars and detector state
+
+**Notes**
+- MediaPipe requires Python ≤ 3.12 → Python 3.11 is used.
+- InsightFace `buffalo_l` models are licensed for non-commercial research use only (fine for this project). On Windows, installing `insightface` may require Microsoft C++ Build Tools.
+- The research paper describes an AU model trained on BP4D/DISFA with meta-learning (MAML). Those datasets need license agreements, so the **MVP uses MediaPipe blendshapes as the AU detector**, personalized with per-user calibration thresholds. A trained AU model and MAML are research extensions.
+
+## 3. The six facial actions
+
+| Action id | Instruction | Blendshapes | ≈ AU |
+|---|---|---|---|
+| `SMILE` | "Smile" | mouthSmileLeft, mouthSmileRight (+ cheekSquintLeft/Right) | AU6 + AU12 |
+| `RAISE_EYEBROWS` | "Raise your eyebrows" | browInnerUp, browOuterUpLeft, browOuterUpRight | AU1 + AU2 |
+| `FROWN` | "Frown" | browDownLeft, browDownRight | AU4 |
+| `OPEN_MOUTH` | "Open your mouth" | jawOpen | AU25 + AU26 |
+| `CLOSE_EYES` | "Close your eyes" | eyeBlinkLeft, eyeBlinkRight | AU43 |
+| `HALF_SMILE` | "Smile with one side" | mouthSmileLeft vs mouthSmileRight (asymmetry) | AU12 unilateral |
+
+All definitions live in one module, `facekey/core/actions.py`. Each action has:
+- an **activation score function**: blendshapes → 0..1;
+- a list of **conflicting actions** used for the specificity check.
+
+Beware of camera mirroring when interpreting left/right blendshapes.
+
+## 4. Backend logic
+
+### 4.1 Enrollment
+1. User creates an account (username + PIN for fallback).
+2. **Identity:** capture ~20 neutral-face frames; average the L2-normalized ArcFace embeddings into an identity template.
+3. **Neutral baseline:** record resting blendshape levels.
+4. **Actions:** for each enabled action, the user performs it **5 times** (guided). Each repetition's activation curve (onset → apex → offset) is stored.
+5. **Per-user calibration:**
+   - activation threshold per action (e.g. 50% of the user's mean peak, with an absolute minimum),
+   - typical reaction time,
+   - signature acceptance threshold (from leave-one-out DTW distances between the user's own repetitions).
+6. Encrypt and store everything. No images are stored.
+
+### 4.2 Authentication (challenge–response)
+1. Client opens a WebSocket session. Server creates a **challenge** using `secrets`: random nonce, 3 distinct actions from the user's enabled set in random order, expiry time, per-step time windows.
+2. Server checks **identity** on the first frames (cosine similarity ≥ threshold), then re-checks **every ~5th frame** that it is the same person and that **exactly one face** is visible.
+3. For each step the server tells the client which instruction to show (after a small random delay). The user must:
+   - start from neutral;
+   - reach the action's threshold inside the window (default ~1.5 s, configurable);
+   - not react impossibly fast (reaction < ~150 ms is suspicious → fail);
+   - keep conflicting actions low (**specificity check**: "doing every face at once" fails);
+   - return to neutral before the next step.
+4. **Behavior layer:** each performed action curve is compared with the user's enrolled curves via DTW → signature score.
+5. **Decision:** the challenge is a hard gate (fail → deny). If passed, `fused = w_id · identity_score + w_sig · signature_score` (defaults 0.6 / 0.4) must be ≥ threshold.
+6. Log the attempt (scores, timings, result; **no images**). Lock out after N failed attempts; offer PIN fallback.
+
+### 4.3 Verifier architecture
+The verification logic is a **pure-Python state machine that consumes timestamped `FrameFeatures`** (timestamp, face count, blendshapes, optional embedding). It contains no FastAPI and no camera access. This makes it unit-testable with synthetic data and lets the evaluation harness feed recorded videos through exactly the same code.
+
+## 5. Repository structure
+
+```
+FaceKey/
+  CLAUDE.md                 # rules + context for every Claude Code session
+  README.md                 # setup + run instructions
+  TODO.md                   # phases with checkboxes (source of truth for progress)
+  Makefile
+  docs/
+    SPEC.md                 # this document
+    ARCHITECTURE.md         # components + data flow (mermaid)
+  backend/
+    pyproject.toml
+    .env.example
+    facekey/
+      config.py
+      core/
+        frame_features.py   # dataclass: timestamp, n_faces, blendshapes, embedding (optional)
+        face_analyzer.py    # MediaPipe wrapper -> FrameFeatures
+        identity.py         # InsightFace embeddings + cosine similarity
+        actions.py          # action definitions & scoring
+        challenge.py        # random challenge generation
+        verifier.py         # challenge state machine (pure logic)
+        signature.py        # curves, DTW, per-user thresholds
+        fusion.py           # final decision
+        enrollment.py
+      storage/
+        models.py           # SQLModel tables
+        crypto.py           # Fernet encrypt/decrypt of templates
+        repository.py
+      api/
+        main.py             # FastAPI app
+        routes_users.py
+        ws_enroll.py
+        ws_auth.py
+    models/                 # downloaded model files (gitignored)
+    scripts/
+      download_models.py
+      live_debug.py         # OpenCV webcam window with live blendshape bars
+      evaluate.py           # offline evaluation harness
+    tests/
+  frontend/                 # Vite React TS app
+```
+
+## 6. Evaluation (research, Phase 7)
+- Separate **research mode** that records sessions to local `data/` only with explicit consent (never in the product flow).
+- `scripts/evaluate.py` feeds recorded videos through the same verifier; reports FAR, FRR, EER, APCER, BPCER (ISO/IEC 30107-3), per-action F1, authentication time.
+- Attack scenarios: printed photo, photo on screen, video replay (incl. actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards).
+- Experiments E1–E6: face recognition only vs. + challenge vs. full system; robustness (light, head angle, distance); fairness (error rates per demographic group); usability (SUS questionnaire, average time).
+
+## 7. Definition of done (MVP)
+A user can enroll on the web page, then confirm a protected action by passing identity + a random 3-action challenge + signature check in about 5–8 seconds; a printed photo and a replayed video of the user are rejected; no images are stored; all core logic is covered by tests; the README explains how to run everything.

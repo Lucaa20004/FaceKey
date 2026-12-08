@@ -1,0 +1,77 @@
+# FaceKey — TODO
+
+Source of truth for progress. Work one phase at a time; stop for approval after each phase.
+Legend: `[x]` done · `[~]` in progress · `[ ]` not started
+
+## Phase 0 — Project setup
+- [x] Create `CLAUDE.md`, `docs/SPEC.md`, `TODO.md`, `README.md`, `.gitignore`
+- [x] Backend skeleton with uv (Python 3.11), FastAPI app with `GET /health`
+- [x] `config.py` with pydantic-settings and `.env.example`
+- [x] `scripts/download_models.py` (MediaPipe `face_landmarker.task`; InsightFace `buffalo_l` downloads itself on first use into `backend/models/`)
+- [x] pytest + ruff configured; one passing test
+- [x] Frontend skeleton: Vite + React + TS + Tailwind, a page that shows the webcam feed and calls `/health`
+- [x] README: how to install and run backend and frontend
+- [~] Stop for review (user commits)
+
+## Phase 1 — Facial action detection
+- [ ] `FrameFeatures` dataclass
+- [ ] `face_analyzer.py`: MediaPipe Face Landmarker in VIDEO mode → face count + 52 blendshapes per frame
+- [ ] `actions.py`: the 6 actions with scoring and conflict lists
+- [ ] `scripts/live_debug.py`: webcam window showing the score of each action live (to tune by hand)
+- [ ] Unit tests for action scoring with synthetic blendshape dictionaries
+- [ ] Stop for review
+
+## Phase 2 — Identity layer
+- [ ] `identity.py`: InsightFace face detection + ArcFace embedding, cosine similarity
+- [ ] Build an identity template from N frames (mean of normalized embeddings)
+- [ ] Add identity similarity to `live_debug.py` (compare with a quickly captured template)
+- [ ] Tests (embedding normalization, similarity, template averaging; mock the model where needed)
+- [ ] Stop for review
+
+## Phase 3 — Challenge engine (pure logic)
+- [ ] `challenge.py`: secure random generation (3 of the enabled actions, nonce, expiry, windows)
+- [ ] `verifier.py`: state machine over timestamped `FrameFeatures` (neutral → prompt → action → neutral), with checks for order, time window, too-fast reaction, specificity, single face, identity continuity
+- [ ] Tests with synthetic sequences: correct sequence passes; wrong order fails; no movement (photo) fails; all actions at once fails; timeout fails; too-fast fails; second face appears fails; identity changes mid-challenge fails
+- [ ] Stop for review
+
+## Phase 4 — Enrollment & behavior signature
+- [ ] Enrollment logic: neutral baseline, 5 reps per action, curve extraction (onset/apex/offset)
+- [ ] `signature.py`: normalized curves, DTW distance, per-user thresholds via leave-one-out
+- [ ] `fusion.py`: hard challenge gate + weighted identity/signature score
+- [ ] Tests
+- [ ] Stop for review
+
+## Phase 5 — Storage & API
+- [ ] SQLModel tables: User, IdentityTemplate, ActionProfile, AuthAttempt (no images)
+- [ ] Fernet encryption of all templates; key from `.env`
+- [ ] REST: create user, list enabled actions, delete account (removes all data)
+- [ ] WebSocket `/ws/enroll` and `/ws/auth` (frames in, instructions/status out)
+- [ ] Lockout after N failed attempts; PIN fallback endpoint
+- [ ] API tests
+- [ ] Stop for review
+
+## Phase 6 — Frontend flows
+- [ ] Enrollment wizard (account, choose actions you can perform, identity capture, guided action reps)
+- [ ] Authentication screen: big instruction text, countdown per step, progress for 3 steps, result screen
+- [ ] Demo "protected action" page for a fictional bank (e.g. "Confirm transfer" triggers FaceKey)
+- [ ] Dev debug overlay (live action scores, verifier state)
+- [ ] Clear privacy notice at enrollment (what is stored, what is not)
+- [ ] Stop for review
+
+## Phase 7 — Evaluation harness (research)
+- [ ] Separate **research mode** that, only with explicit consent, records sessions to a local `data/` folder (never in the product flow)
+- [ ] `scripts/evaluate.py`: feeds recorded videos through the same verifier, outputs FAR, FRR, EER, APCER, BPCER (ISO/IEC 30107-3), per-action F1, authentication time
+- [ ] Attack scenarios: printed photo, photo on screen, video replay (including actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards)
+- [ ] Experiments E1–E6: face recognition only vs + challenge vs full system; robustness (light, head angle, distance); fairness (error rates per demographic group); usability (SUS questionnaire page, average time)
+- [ ] Results report (tables + charts) for the paper
+- [ ] Stop for review
+
+## Later / optional extensions
+- [ ] Passive liveness check (screen/print artefacts) as an extra signal
+- [ ] Compare MediaPipe blendshapes with a trained AU detector (e.g. LibreFace or OpenGraphAU)
+- [ ] Few-shot personalization experiment (MAML, Lee et al. 2019) if BP4D/DISFA access is granted
+- [ ] Depth camera support (e.g. iPhone TrueDepth / ARKit) against flat attacks
+- [ ] Injection-attack mitigations (virtual camera detection, signed capture) — document as a known limitation if not done
+- [ ] Mobile version (on-device MediaPipe)
+- [ ] Docker Compose for one-command start; GitHub Actions CI running tests and lint
+- [ ] `docs/ARCHITECTURE.md`: components + data flow diagram (mermaid)

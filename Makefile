@@ -1,0 +1,36 @@
+# FaceKey developer commands. Requires: uv, Node.js 20+, GNU make (POSIX shell, e.g. Git Bash).
+# Run `make backend` and `make frontend` in two terminals for development.
+
+.PHONY: help install models backend frontend test lint format
+
+help:
+	@echo "make install   - install backend (uv sync) and frontend (npm install) deps"
+	@echo "make models    - download model files into backend/models/"
+	@echo "make backend   - run FastAPI on http://127.0.0.1:8000 (auto-reload)"
+	@echo "make frontend  - run Vite dev server on http://localhost:5173"
+	@echo "make test      - run backend tests"
+	@echo "make lint      - ruff check + format check, frontend lint + type-check/build"
+	@echo "make format    - auto-format backend code"
+
+install:
+	cd backend && uv sync
+	cd frontend && npm install
+
+models:
+	cd backend && uv run python scripts/download_models.py
+
+backend:
+	cd backend && uv run uvicorn facekey.api.main:app --host 127.0.0.1 --port 8000 --reload
+
+frontend:
+	cd frontend && npm run dev
+
+test:
+	cd backend && uv run pytest
+
+lint:
+	cd backend && uv run ruff check . && uv run ruff format --check .
+	cd frontend && npm run lint && npm run build
+
+format:
+	cd backend && uv run ruff format . && uv run ruff check --fix .

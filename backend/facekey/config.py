@@ -1,0 +1,115 @@
+"""Central configuration for FaceKey.
+
+Every threshold, weight and timing used by the system lives here and can be overridden
+from the environment or from ``backend/.env`` using the ``FACEKEY_`` prefix, e.g.
+``FACEKEY_CHALLENGE_STEP_WINDOW_S=2.0``.
+
+Values marked "initial default" are starting points that will be tuned empirically
+(see the live debug tool and the evaluation harness).
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: ``backend/`` directory (parent of the ``facekey`` package).
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    """FaceKey settings, loaded from environment variables and ``backend/.env``."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="FACEKEY_",
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    # ------------------------------------------------------------------ server
+    host: str = "127.0.0.1"
+    """Bind address. Keep it on localhost: face data must not leave the device."""
+    port: int = 8000
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    debug: bool = False
+    """Enables dev-only features such as the live debug overlay stream."""
+
+    # ------------------------------------------------------------------ models
+    models_dir: Path = BACKEND_DIR / "models"
+    face_landmarker_filename: str = "face_landmarker.task"
+    face_landmarker_url: str = (
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+        "face_landmarker/float16/1/face_landmarker.task"
+    )
+    insightface_model_name: str = "buffalo_l"
+
+    # ----------------------------------------------------------------- storage
+    database_url: str = f"sqlite:///{(BACKEND_DIR / 'facekey.db').as_posix()}"
+    encryption_key: SecretStr | None = None
+    """Fernet key for template encryption. Required from Phase 5 on."""
+
+    # ---------------------------------------------------------------- identity
+    identity_threshold: float = Field(0.45, ge=-1.0, le=1.0)
+    """Min cosine similarity to the enrolled template (initial default)."""
+    identity_check_every_n_frames: int = Field(5, ge=1)
+    """Re-check identity and single-face constraint every N frames."""
+
+    # -------------------------------------------------------------- enrollment
+    enrollment_identity_frames: int = Field(20, ge=1)
+    enrollment_reps_per_action: int = Field(5, ge=2)
+    activation_threshold_fraction: float = Field(0.5, gt=0.0, le=1.0)
+    """Per-user action threshold = fraction × user's mean enrolled peak."""
+    activation_threshold_min: float = Field(0.3, ge=0.0, le=1.0)
+    """Absolute lower bound for any per-user action threshold (initial default)."""
+
+    # --------------------------------------------------------------- challenge
+    challenge_length: int = Field(3, ge=1, le=6)
+    """Number of distinct actions per challenge (3 of 6 → 120 sequences)."""
+    challenge_expiry_s: float = Field(30.0, gt=0)
+    challenge_step_window_s: float = Field(1.5, gt=0)
+    """Time allowed to reach the action threshold after the prompt is shown."""
+    challenge_min_reaction_s: float = Field(0.15, ge=0)
+    """Reactions faster than this are physiologically implausible → fail."""
+    challenge_prompt_delay_min_s: float = Field(0.3, ge=0)
+    challenge_prompt_delay_max_s: float = Field(1.0, ge=0)
+    """A random delay in [min, max] is inserted before each prompt."""
+    neutral_max_activation: float = Field(0.2, ge=0.0, le=1.0)
+    """All action scores must be below this to count as 'neutral' (initial default)."""
+    specificity_max_conflict: float = Field(0.4, ge=0.0, le=1.0)
+    """Conflicting actions must stay below this during a step (initial default)."""
+
+    # ------------------------------------------------------------------ fusion
+    fusion_weight_identity: float = Field(0.6, ge=0.0, le=1.0)
+    fusion_weight_signature: float = Field(0.4, ge=0.0, le=1.0)
+    fusion_threshold: float = Field(0.7, ge=0.0, le=1.0)
+    """Min fused score once the challenge gate has passed (initial default)."""
+
+    # --------------------------------------------------------------- lockout
+    max_failed_attempts: int = Field(5, ge=1)
+    lockout_duration_s: float = Field(300.0, ge=0)
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> Settings:
+        if self.challenge_prompt_delay_min_s > self.challenge_prompt_delay_max_s:
+            raise ValueError("challenge_prompt_delay_min_s must be <= challenge_prompt_delay_max_s")
+        if self.challenge_min_reaction_s >= self.challenge_step_window_s:
+            raise ValueError("challenge_min_reaction_s must be < challenge_step_window_s")
+        if abs(self.fusion_weight_identity + self.fusion_weight_signature - 1.0) > 1e-6:
+            raise ValueError("fusion weights must sum to 1.0")
+        return self
+
+    @property
+    def face_landmarker_path(self) -> Path:
+        """Absolute path of the MediaPipe Face Landmarker model file."""
+        return self.models_dir / self.face_landmarker_filename
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the process-wide settings instance (cached)."""
+    return Settings()

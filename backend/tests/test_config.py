@@ -1,0 +1,48 @@
+"""Tests for settings loading and validation."""
+
+import pytest
+from pydantic import ValidationError
+
+from facekey.config import Settings
+
+
+def test_defaults_match_spec() -> None:
+    s = Settings()
+    assert s.host == "127.0.0.1"
+    assert s.challenge_length == 3
+    assert s.challenge_step_window_s == 1.5
+    assert s.challenge_min_reaction_s == 0.15
+    assert s.identity_check_every_n_frames == 5
+    assert s.enrollment_reps_per_action == 5
+    assert (s.fusion_weight_identity, s.fusion_weight_signature) == (0.6, 0.4)
+    assert s.encryption_key is None
+
+
+def test_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACEKEY_CHALLENGE_STEP_WINDOW_S", "2.0")
+    monkeypatch.setenv("FACEKEY_ENCRYPTION_KEY", "secret")
+    s = Settings()
+    assert s.challenge_step_window_s == 2.0
+    assert s.encryption_key is not None
+    assert s.encryption_key.get_secret_value() == "secret"
+    assert "secret" not in repr(s)
+
+
+def test_empty_env_value_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FACEKEY_ENCRYPTION_KEY", "")
+    assert Settings().encryption_key is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"fusion_weight_identity": 0.7, "fusion_weight_signature": 0.4},
+        {"challenge_prompt_delay_min_s": 2.0, "challenge_prompt_delay_max_s": 1.0},
+        {"challenge_min_reaction_s": 2.0},
+        {"challenge_length": 7},
+        {"identity_threshold": 1.5},
+    ],
+)
+def test_invalid_settings_rejected(overrides: dict) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**overrides)

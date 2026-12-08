@@ -1,0 +1,90 @@
+# FaceKey
+
+Multi-layer face authentication research prototype: **identity** (ArcFace face recognition) + **liveness** (a random, unpredictable challenge of 3 voluntary facial actions) + **behavior** (the way you perform each action, matched with DTW against your enrolled signature).
+
+FaceKey verifies voluntary facial **actions**, never emotions. Everything runs locally; camera frames are processed in memory and never stored — only encrypted numerical templates are saved.
+
+- Specification: [docs/SPEC.md](docs/SPEC.md)
+- Progress: [TODO.md](TODO.md)
+- Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
+
+> Status: **Phase 0** — project skeleton (FastAPI `/health`, webcam page). Detection, identity and challenge logic come in later phases.
+
+## Prerequisites
+
+| Tool | Version | Install (Windows) |
+|---|---|---|
+| [uv](https://docs.astral.sh/uv/) | ≥ 0.5 | `winget install astral-sh.uv` (restart the terminal afterwards) |
+| Python | 3.11 | installed automatically by uv (MediaPipe needs ≤ 3.12) |
+| Node.js | ≥ 20 | <https://nodejs.org> |
+| GNU make | optional | ships with Git for Windows' tooling; otherwise run the commands below by hand |
+
+Later phases add InsightFace; on Windows it may need **Microsoft C++ Build Tools** to install.
+
+## Setup
+
+```bash
+# 1. Backend dependencies (creates backend/.venv with Python 3.11)
+cd backend
+uv sync
+
+# 2. Local config (optional in Phase 0; required from Phase 5 for the encryption key)
+cp .env.example .env
+
+# 3. Model files -> backend/models/ (gitignored)
+uv run python scripts/download_models.py
+
+# 4. Frontend dependencies
+cd ../frontend
+npm install
+```
+
+With make: `make install && make models`.
+
+## Run
+
+Two terminals:
+
+```bash
+# Terminal 1 — backend on http://127.0.0.1:8000
+cd backend
+uv run uvicorn facekey.api.main:app --reload
+
+# Terminal 2 — frontend on http://localhost:5173
+cd frontend
+npm run dev
+```
+
+Or `make backend` / `make frontend`.
+
+Open <http://localhost:5173>, allow camera access. The page shows your webcam feed and a badge with the backend status (`GET /health`, proxied by Vite). Check the backend directly at <http://127.0.0.1:8000/health> or the API docs at <http://127.0.0.1:8000/docs>.
+
+## Test & lint
+
+```bash
+cd backend
+uv run pytest                 # tests
+uv run ruff check .           # lint
+uv run ruff format --check .  # formatting
+
+cd ../frontend
+npm run lint                  # oxlint
+npm run build                 # type-check + production build
+```
+
+Or `make test` / `make lint` / `make format`.
+
+## Configuration
+
+All thresholds, weights and timings are in [`backend/facekey/config.py`](backend/facekey/config.py) and can be overridden in `backend/.env` with the `FACEKEY_` prefix (see [`backend/.env.example`](backend/.env.example)).
+
+## Privacy
+
+- Raw camera frames are never written to disk in the product flow.
+- Only encrypted numerical templates are stored (Fernet; key from `.env`).
+- The backend listens on localhost only.
+- Never commit `.env`, model files, databases or recordings (all gitignored).
+
+## Licensing note
+
+InsightFace `buffalo_l` models are licensed for **non-commercial research use** only.
