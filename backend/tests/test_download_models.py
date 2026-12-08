@@ -14,13 +14,17 @@ _spec.loader.exec_module(download_models)
 
 
 def _fake_urlopen(payload: bytes):
+    """Build a fake urlopen that returns ``payload`` (no network)."""
+
     def _open(url: str, timeout: float):
+        """Return the payload as a file-like object."""
         return io.BytesIO(payload)
 
     return _open
 
 
 def test_skips_existing_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An existing model is not downloaded again."""
     dest = tmp_path / "m.task"
     dest.write_bytes(b"old")
     monkeypatch.setattr(download_models.urllib.request, "urlopen", _fake_urlopen(b"x" * 200_000))
@@ -29,6 +33,7 @@ def test_skips_existing_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_downloads_and_replaces_with_force(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--force downloads, creates folders and leaves no temp file."""
     dest = tmp_path / "sub" / "m.task"
     payload = b"x" * 200_000
     monkeypatch.setattr(download_models.urllib.request, "urlopen", _fake_urlopen(payload))
@@ -38,6 +43,7 @@ def test_downloads_and_replaces_with_force(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_rejects_tiny_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tiny download (e.g. an error page) is rejected and cleaned up."""
     dest = tmp_path / "m.task"
     monkeypatch.setattr(download_models.urllib.request, "urlopen", _fake_urlopen(b"<html>404"))
     with pytest.raises(RuntimeError):
@@ -47,5 +53,6 @@ def test_rejects_tiny_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_rejects_non_https(tmp_path: Path) -> None:
+    """Only HTTPS URLs are allowed."""
     with pytest.raises(ValueError):
         download_models.download_file("http://example.test/m", tmp_path / "m.task")

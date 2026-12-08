@@ -48,6 +48,13 @@ class Settings(BaseSettings):
     )
     insightface_model_name: str = "buffalo_l"
 
+    # ----------------------------------------------------------- face analyzer
+    face_max_faces: int = Field(2, ge=2)
+    """Faces MediaPipe looks for. Must be >= 2, otherwise a second face is never seen."""
+    face_min_detection_confidence: float = Field(0.5, ge=0.0, le=1.0)
+    face_min_presence_confidence: float = Field(0.5, ge=0.0, le=1.0)
+    face_min_tracking_confidence: float = Field(0.5, ge=0.0, le=1.0)
+
     # ----------------------------------------------------------------- storage
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'facekey.db').as_posix()}"
     encryption_key: SecretStr | None = None
@@ -95,6 +102,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Settings:
+        """Reject combinations of values that contradict each other."""
         if self.challenge_prompt_delay_min_s > self.challenge_prompt_delay_max_s:
             raise ValueError("challenge_prompt_delay_min_s must be <= challenge_prompt_delay_max_s")
         if self.challenge_min_reaction_s >= self.challenge_step_window_s:

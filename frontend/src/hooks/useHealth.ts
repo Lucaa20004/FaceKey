@@ -21,6 +21,7 @@ export function useHealth(): HealthState {
   useEffect(() => {
     const controller = new AbortController()
 
+    /** Call /health once and store the result (or the error). */
     const check = async () => {
       try {
         const res = await fetch('/health', { signal: controller.signal })

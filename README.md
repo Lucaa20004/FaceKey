@@ -7,8 +7,9 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Specification: [docs/SPEC.md](docs/SPEC.md)
 - Progress: [TODO.md](TODO.md)
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
+- Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 0** — project skeleton (FastAPI `/health`, webcam page). Detection, identity and challenge logic come in later phases.
+> Status: **Phase 1** — facial action detection (MediaPipe blendshapes → 6 action scores) with a live debug window. Identity and challenge logic come in later phases.
 
 ## Prerequisites
 
@@ -58,6 +59,22 @@ npm run dev
 Or `make backend` / `make frontend`.
 
 Open <http://localhost:5173>, allow camera access. The page shows your webcam feed and a badge with the backend status (`GET /health`, proxied by Vite). Check the backend directly at <http://127.0.0.1:8000/health> or the API docs at <http://127.0.0.1:8000/docs>.
+
+## Live action debug window (tuning tool)
+
+Shows your webcam next to a live score bar (0–1) for each of the 6 facial actions:
+
+```bash
+cd backend
+uv run python scripts/live_debug.py        # or: make debug
+```
+
+- **Bar colours:** grey means below the activation threshold. Green means the action is detected and the conflicting actions are low. Orange means it's detected but a conflicting action is also high, so it would fail the specificity check.
+- **Tick marks:** white marks the neutral level, red marks the minimum activation threshold.
+- **Keys:** `b` shows the raw blendshape values, `m` toggles mirroring, `q`/`Esc` quits.
+- Nothing is recorded or saved.
+
+To tune an action, change its `SCORE_RANGES` entry or its score function in `backend/facekey/core/actions.py`.
 
 ## Test & lint
 

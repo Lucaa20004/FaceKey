@@ -1,0 +1,73 @@
+# Runs on every pull request into main (and on pushes to main).
+# Both jobs must pass before a PR may be merged (see CONTRIBUTING.md → branch protection).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests & lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # libgl1: OpenCV. libegl1 + libgles2: MediaPipe's native library links against
+      # EGL / OpenGL ES even when running on CPU (missing → "libEGL.so.1: cannot open").
+      - name: System libraries for OpenCV and MediaPipe
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libgles2
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install dependencies (Python 3.11 from .python-version)
+        run: uv sync --locked
+
+      - name: Cache model files
+        uses: actions/cache@v4
+        with:
+          path: backend/models
+          key: models-${{ hashFiles('backend/facekey/config.py') }}
+
+      - name: Download models
+        run: uv run python scripts/download_models.py
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Pytest
+        run: uv run pytest
+
+  frontend:
+    name: Frontend lint & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - name: Type-check and build
+        run: npm run build

@@ -30,7 +30,7 @@ Face recognition alone can be fooled by a printed photo, a video replay, a mask 
 - FastAPI + Uvicorn; WebSockets for frame streaming
 - MediaPipe Face Landmarker (Tasks API, `face_landmarker.task`, `output_face_blendshapes=True`) → 52 ARKit-style blendshape scores (0–1) per frame, approximating FACS action units
 - InsightFace `buffalo_l` (ArcFace) on onnxruntime CPU for identity embeddings
-- numpy, opencv-python-headless (frame decoding)
+- numpy, OpenCV (frame decoding). MediaPipe already depends on `opencv-contrib-python`, so that build is used. Installing `opencv-python-headless` as well would conflict, because both provide the `cv2` module.
 - DTW in numpy (or `dtaidistance`)
 - SQLite via SQLModel
 - cryptography (Fernet) for template encryption; key from environment

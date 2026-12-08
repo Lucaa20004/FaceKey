@@ -72,6 +72,7 @@ def download_insightface(model_name: str, models_dir: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse arguments and download the models."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--force", action="store_true", help="re-download existing files")
     parser.add_argument(
