@@ -99,6 +99,14 @@ class FrameFeatures:
             raise ValueError("blendshapes must be empty when no face is detected")
         # Copy + read-only view so features cannot be altered after creation.
         object.__setattr__(self, "blendshapes", MappingProxyType(dict(self.blendshapes)))
+        if self.embedding is not None:
+            if self.n_faces == 0:
+                raise ValueError("embedding must be None when no face is detected")
+            emb = np.array(self.embedding, dtype=np.float32)  # private copy
+            if emb.ndim != 1 or emb.size == 0:
+                raise ValueError("embedding must be a non-empty 1-D vector")
+            emb.flags.writeable = False
+            object.__setattr__(self, "embedding", emb)
 
     @property
     def has_face(self) -> bool:

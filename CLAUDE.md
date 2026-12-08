@@ -34,7 +34,7 @@ docs/      SPEC.md, ARCHITECTURE.md
 From the repo root (requires `uv`, Node 20+, GNU make; or run the commands shown in the Makefile directly):
 ```
 make install          # uv sync (backend) + npm install (frontend)
-make models           # download MediaPipe face_landmarker.task into backend/models/
+make models           # download face_landmarker.task + InsightFace buffalo_l into backend/models/
 make backend          # uvicorn on http://127.0.0.1:8000  (GET /health)
 make frontend         # vite dev server on http://localhost:5173
 make debug            # webcam window with live facial-action scores (tuning tool)

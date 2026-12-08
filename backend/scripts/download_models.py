@@ -58,17 +58,16 @@ def download_file(url: str, dest: Path, *, force: bool = False) -> bool:
 
 
 def download_insightface(model_name: str, models_dir: Path) -> None:
-    """Trigger InsightFace's own first-use download into ``models_dir``."""
+    """Download (only, without loading) InsightFace's model pack into ``models_dir``."""
     try:
-        from insightface.app import FaceAnalysis
+        from insightface.utils.storage import ensure_available
     except ImportError:
-        print(
-            "  insightface is not installed yet (added in Phase 2); "
-            f"'{model_name}' will download itself on first use."
-        )
+        print(f"  insightface is not installed; '{model_name}' will download itself on first use.")
         return
-    FaceAnalysis(name=model_name, root=str(models_dir), providers=["CPUExecutionProvider"])
-    print(f"  InsightFace '{model_name}' ready in {models_dir / 'models' / model_name}")
+    path = ensure_available("models", model_name, root=str(models_dir))
+    # InsightFace keeps the ~290 MB zip after unpacking; it is never needed again.
+    (models_dir / "models" / f"{model_name}.zip").unlink(missing_ok=True)
+    print(f"  InsightFace '{model_name}' ready in {path}")
 
 
 def main(argv: list[str] | None = None) -> int:

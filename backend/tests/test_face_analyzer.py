@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -106,3 +107,35 @@ def test_blank_image_has_no_face() -> None:
         second = analyzer.analyze_bgr(image, time.monotonic())
     assert first.n_faces == 0 and second.n_faces == 0
     assert not first.blendshapes
+
+
+def two_near_faces() -> np.ndarray:
+    """Two faces from InsightFace's group photo, enlarged as if close to the camera."""
+    from insightface.data import get_image
+
+    group = get_image("t1")
+    # Pixel boxes (x1, y1, x2, y2) of two faces in t1.jpg, with a margin around them.
+    crops = [group[200:480, 400:640], group[80:330, 200:440]]
+    return np.hstack([cv2.resize(c, (320, 400)) for c in crops])
+
+
+@needs_model
+def test_real_two_near_faces_are_counted() -> None:
+    """Two people close to the camera are both counted (second face detection)."""
+    with FaceAnalyzer.from_settings(Settings()) as analyzer:
+        features = analyzer.analyze_bgr(two_near_faces(), time.monotonic())
+    assert features.n_faces == 2
+    assert not features.has_single_face
+
+
+@needs_model
+def test_real_small_distant_faces_are_missed() -> None:
+    """Known limitation: MediaPipe misses small faces far from the camera.
+
+    Documents why the verifier must also use InsightFace's face count. If a future
+    MediaPipe version starts finding them, this test fails and the note can be revisited.
+    """
+    from insightface.data import get_image
+
+    with FaceAnalyzer.from_settings(Settings()) as analyzer:
+        assert analyzer.analyze_bgr(get_image("t1"), time.monotonic()).n_faces == 0

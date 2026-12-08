@@ -22,18 +22,21 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [x] Merge rules: CI workflow (tests + lint on every PR), PR template, CONTRIBUTING.md, `make check`
 - [x] Short docstring on every function (enforced by ruff `D1`)
 - [ ] Hand-tune `SCORE_RANGES` and conflict lists with `live_debug.py` on real faces (team)
-- [~] Stop for review (user commits)
+- [x] Stop for review (user commits)
 
-## Phase 2 — Identity layer
-- [ ] `identity.py`: InsightFace face detection + ArcFace embedding, cosine similarity
-- [ ] Build an identity template from N frames (mean of normalized embeddings)
-- [ ] Add identity similarity to `live_debug.py` (compare with a quickly captured template)
-- [ ] Tests (embedding normalization, similarity, template averaging; mock the model where needed)
-- [ ] Stop for review
+## Phase 2 — Identity layer  (branch `phase-2-identity`)
+- [x] `identity.py`: InsightFace face detection + ArcFace embedding, cosine similarity (only detection + recognition models loaded; no age/gender)
+- [x] Build an identity template from N frames (mean of normalized embeddings) — `build_template`, `TemplateBuilder`, `template_consistency`
+- [x] Add identity similarity to `live_debug.py` (compare with a quickly captured template)
+- [x] Tests (embedding normalization, similarity, template averaging; mock the model where needed) + real-model tests on InsightFace's sample photos
+- [x] CI downloads and caches `buffalo_l` so real-model tests run there too
+- [ ] Try `live_debug.py` with real people: check same-person vs other-person similarity and tune `identity_threshold` (team)
+- [~] Stop for review (user commits)
 
 ## Phase 3 — Challenge engine (pure logic)
 - [ ] `challenge.py`: secure random generation (3 of the enabled actions, nonce, expiry, windows)
 - [ ] `verifier.py`: state machine over timestamped `FrameFeatures` (neutral → prompt → action → neutral), with checks for order, time window, too-fast reaction, specificity, single face, identity continuity
+  - Single-face check: use the **max** of MediaPipe's face count (every frame) and InsightFace's (every Nth frame). Phase 2 found MediaPipe misses small/distant faces that InsightFace detects (see `test_real_small_distant_faces_are_missed`).
 - [ ] Tests with synthetic sequences: correct sequence passes; wrong order fails; no movement (photo) fails; all actions at once fails; timeout fails; too-fast fails; second face appears fails; identity changes mid-challenge fails
 - [ ] Stop for review
 

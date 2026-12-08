@@ -19,7 +19,7 @@ install:
 	cd frontend && npm install
 
 models:
-	cd backend && uv run python scripts/download_models.py
+	cd backend && uv run python scripts/download_models.py --insightface
 
 backend:
 	cd backend && uv run uvicorn facekey.api.main:app --host 127.0.0.1 --port 8000 --reload

@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import numpy as np
 import pytest
 
 from facekey.core.frame_features import BLENDSHAPE_NAMES, FrameFeatures
@@ -45,3 +46,33 @@ def test_rejects_invalid_values() -> None:
         FrameFeatures(timestamp=0.0, n_faces=-1)
     with pytest.raises(ValueError):
         FrameFeatures(timestamp=0.0, n_faces=0, blendshapes={"jawOpen": 0.1})
+
+
+def test_embedding_is_copied_and_read_only() -> None:
+    """The embedding is stored as a private, read-only float32 copy."""
+    source = np.array([0.6, 0.8])
+    f = FrameFeatures(timestamp=0.0, n_faces=1, blendshapes={"jawOpen": 0.1}, embedding=source)
+    source[0] = 99.0
+    assert f.embedding is not None
+    assert f.embedding.dtype == np.float32
+    assert f.embedding[0] == pytest.approx(0.6)
+    with pytest.raises(ValueError):
+        f.embedding[0] = 1.0
+
+
+def test_embedding_validation() -> None:
+    """Embeddings need a face and must be a non-empty 1-D vector."""
+    with pytest.raises(ValueError):
+        FrameFeatures(timestamp=0.0, n_faces=0, embedding=np.ones(4))
+    with pytest.raises(ValueError):
+        FrameFeatures(timestamp=0.0, n_faces=1, embedding=np.ones((2, 2)))
+    with pytest.raises(ValueError):
+        FrameFeatures(timestamp=0.0, n_faces=1, embedding=np.array([]))
+
+
+def test_embedding_can_be_added_with_replace() -> None:
+    """The identity layer can attach an embedding to existing features."""
+    f = FrameFeatures(timestamp=1.0, n_faces=1, blendshapes={"jawOpen": 0.3})
+    g = dataclasses.replace(f, embedding=np.ones(3))
+    assert g.embedding is not None and g.blendshapes["jawOpen"] == 0.3
+    assert f.embedding is None

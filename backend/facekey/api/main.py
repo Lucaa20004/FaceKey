@@ -43,7 +43,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return HealthResponse(
             status="ok",
             version=__version__,
-            models={"face_landmarker": settings.face_landmarker_path.is_file()},
+            models={
+                "face_landmarker": settings.face_landmarker_path.is_file(),
+                "face_recognition": any(settings.insightface_model_dir.glob("*.onnx")),
+            },
         )
 
     return app

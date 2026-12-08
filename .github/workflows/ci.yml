@@ -40,8 +40,9 @@ jobs:
           path: backend/models
           key: models-${{ hashFiles('backend/facekey/config.py') }}
 
+      # MediaPipe face_landmarker (~4 MB) + InsightFace buffalo_l (~340 MB), cached above.
       - name: Download models
-        run: uv run python scripts/download_models.py
+        run: uv run python scripts/download_models.py --insightface
 
       - name: Ruff lint
         run: uv run ruff check .

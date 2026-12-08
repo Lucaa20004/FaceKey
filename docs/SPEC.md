@@ -29,7 +29,7 @@ Face recognition alone can be fooled by a printed photo, a video replay, a mask 
 **Backend (Python 3.11, managed with uv / `pyproject.toml`)**
 - FastAPI + Uvicorn; WebSockets for frame streaming
 - MediaPipe Face Landmarker (Tasks API, `face_landmarker.task`, `output_face_blendshapes=True`) → 52 ARKit-style blendshape scores (0–1) per frame, approximating FACS action units
-- InsightFace `buffalo_l` (ArcFace) on onnxruntime CPU for identity embeddings
+- InsightFace `buffalo_l` (ArcFace) on onnxruntime CPU for identity embeddings. Only its *detection* and *recognition* models are loaded; the age/gender model in the pack is never used.
 - numpy, OpenCV (frame decoding). MediaPipe already depends on `opencv-contrib-python`, so that build is used. Installing `opencv-python-headless` as well would conflict, because both provide the `cv2` module.
 - DTW in numpy (or `dtaidistance`)
 - SQLite via SQLModel
@@ -44,7 +44,7 @@ Face recognition alone can be fooled by a printed photo, a video replay, a mask 
 
 **Notes**
 - MediaPipe requires Python ≤ 3.12 → Python 3.11 is used.
-- InsightFace `buffalo_l` models are licensed for non-commercial research use only (fine for this project). On Windows, installing `insightface` may require Microsoft C++ Build Tools.
+- InsightFace `buffalo_l` models are licensed for non-commercial research use only (fine for this project). InsightFace ≥ 2.1 ships a pure-Python wheel, so no C++ build tools are needed. It also installs `opencv-python` next to MediaPipe's `opencv-contrib-python`; both are the same version and `cv2` works.
 - The research paper describes an AU model trained on BP4D/DISFA with meta-learning (MAML). Those datasets need license agreements, so the **MVP uses MediaPipe blendshapes as the AU detector**, personalized with per-user calibration thresholds. A trained AU model and MAML are research extensions.
 
 ## 3. The six facial actions

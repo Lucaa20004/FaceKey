@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 1** — facial action detection (MediaPipe blendshapes → 6 action scores) with a live debug window. Identity and challenge logic come in later phases.
+> Status: **Phase 2** — facial action detection (MediaPipe → 6 action scores) and the identity layer (InsightFace face recognition), both visible in a live debug window. The challenge logic comes next.
 
 ## Prerequisites
 
@@ -20,7 +20,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 | Node.js | ≥ 20 | <https://nodejs.org> |
 | GNU make | optional | ships with Git for Windows' tooling; otherwise run the commands below by hand |
 
-Later phases add InsightFace; on Windows it may need **Microsoft C++ Build Tools** to install.
+InsightFace 2.1 ships a ready-made wheel, so no C++ build tools are needed (older versions needed Microsoft C++ Build Tools on Windows).
 
 ## Setup
 
@@ -33,7 +33,7 @@ uv sync
 cp .env.example .env
 
 # 3. Model files -> backend/models/ (gitignored)
-uv run python scripts/download_models.py
+uv run python scripts/download_models.py --insightface   # ~4 MB MediaPipe + ~340 MB face recognition
 
 # 4. Frontend dependencies
 cd ../frontend
@@ -62,7 +62,7 @@ Open <http://localhost:5173>, allow camera access. The page shows your webcam fe
 
 ## Live action debug window (tuning tool)
 
-Shows your webcam next to a live score bar (0–1) for each of the 6 facial actions:
+Shows your webcam next to a live score bar (0–1) for each of the 6 facial actions, plus a face-recognition similarity bar:
 
 ```bash
 cd backend
@@ -71,7 +71,9 @@ uv run python scripts/live_debug.py        # or: make debug
 
 - **Bar colours:** grey means below the activation threshold. Green means the action is detected and the conflicting actions are low. Orange means it's detected but a conflicting action is also high, so it would fail the specificity check.
 - **Tick marks:** white marks the neutral level, red marks the minimum activation threshold.
-- **Keys:** `b` shows the raw blendshape values, `m` toggles mirroring, `q`/`Esc` quits.
+- **Identity:** press `e` and look at the camera. It captures a template from 20 frames, kept in memory only. The identity bar then shows how similar the current face is to that template: green with MATCH at or above `identity_threshold` (red tick), red below it. Let someone else look in to see it drop. `x` clears the template.
+- **Keys:** `e` capture template, `x` clear it, `b` raw blendshape values, `m` toggle mirroring, `q`/`Esc` quit.
+- `--no-identity` skips loading face recognition for a faster start.
 - Nothing is recorded or saved.
 
 To tune an action, change its `SCORE_RANGES` entry or its score function in `backend/facekey/core/actions.py`.

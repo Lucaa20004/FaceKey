@@ -56,3 +56,20 @@ def test_rejects_non_https(tmp_path: Path) -> None:
     """Only HTTPS URLs are allowed."""
     with pytest.raises(ValueError):
         download_models.download_file("http://example.test/m", tmp_path / "m.task")
+
+
+def test_insightface_download_removes_zip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After InsightFace unpacks its model pack, the leftover zip is deleted."""
+    import insightface.utils.storage as storage
+
+    def fake_ensure_available(sub_dir: str, name: str, root: str) -> str:
+        """Pretend to download: create the unpacked folder and the leftover zip."""
+        base = Path(root) / sub_dir
+        (base / name).mkdir(parents=True)
+        (base / f"{name}.zip").write_bytes(b"zip")
+        return str(base / name)
+
+    monkeypatch.setattr(storage, "ensure_available", fake_ensure_available)
+    download_models.download_insightface("buffalo_l", tmp_path)
+    assert (tmp_path / "models" / "buffalo_l").is_dir()
+    assert not (tmp_path / "models" / "buffalo_l.zip").exists()
