@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 3** — action detection, identity layer and the challenge engine (random 3-action challenge + verifier), all usable in a live debug window. Behavior signature, storage, API and the web flows come next.
+> Status: **Phase 4** — action detection, identity layer, challenge engine, enrollment, behavior signature and the final decision, all usable in a live debug window. Storage, API and the web flows come next.
 
 ## Prerequisites
 
@@ -73,7 +73,8 @@ uv run python scripts/live_debug.py        # or: make debug
 - **Tick marks:** white marks the neutral level, red marks the minimum activation threshold.
 - **Identity:** press `e` and look at the camera. It captures a template from 20 frames, kept in memory only. The identity bar then shows how similar the current face is to that template: green with MATCH at or above `identity_threshold` (red tick), red below it. Let someone else look in to see it drop. `x` clears the template.
 - **Challenge:** press `c` (capture a template with `e` first) to run a real random 3-action challenge. The current instruction appears above the video, then PASSED or FAILED with the reason. Reaction times per step are printed in the terminal.
-- **Keys:** `e` capture template, `x` clear it, `c` start a challenge, `b` raw blendshape values, `m` toggle mirroring, `q`/`Esc` quit.
+- **Enrollment:** press `s` to enroll your expression signature: a relaxed face first, then each of the 6 actions 5 times. The calibrated thresholds are printed in the terminal. After that, `c` uses your personal thresholds and also prints the final decision with the identity, signature and fused scores. Pressing `e` or `x` forgets the signature.
+- **Keys:** `e` capture template, `x` clear it, `s` enroll your signature, `c` start a challenge, `b` raw blendshape values, `m` toggle mirroring, `q`/`Esc` quit.
 - `--no-identity` skips loading face recognition for a faster start.
 - Nothing is recorded or saved.
 

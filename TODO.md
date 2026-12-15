@@ -45,14 +45,18 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [ ] **Re-enable the per-step time limit** (e.g. 2.5 s) once the action scores are tuned, and before Phase 7 evaluation
 - [~] Stop for review (user commits)
 
-## Phase 4 — Enrollment & behavior signature
-- [ ] Enrollment logic: neutral baseline, 5 reps per action, curve extraction (onset/apex/offset)
+## Phase 4 — Enrollment & behavior signature  (branch `phase4`)
+- [x] Enrollment logic: neutral baseline, 5 reps per action, curve extraction (onset/apex/offset)
   - Enrollment must require at least `challenge_length` enabled actions (else only the PIN fallback is possible — `NotEnoughActionsError`)
   - The verifier already records each step's curve (`StepResult.curve`) and reaction time for the signature layer
-- [ ] `signature.py`: normalized curves, DTW distance, per-user thresholds via leave-one-out
-- [ ] `fusion.py`: hard challenge gate + weighted identity/signature score
-- [ ] Tests
-- [ ] Stop for review
+- [x] `signature.py`: normalized curves, DTW distance, per-user thresholds via leave-one-out
+- [x] `fusion.py`: hard challenge gate + weighted identity/signature score
+- [x] Tests (incl. enroll → random challenge → decision with simulated people)
+- [x] `live_debug.py`: press `s` to enroll, then `c` also shows the final decision
+- [ ] Try enrollment live (`s`, then `c`) with several people; tune signature and fusion settings (team)
+- [ ] Action scores clip at 1.0, which hides intensity differences between people: raise the `SCORE_RANGES` ceilings where normal peaks saturate (team, with the Phase 1 tuning)
+- [ ] Decide whether to use the neutral baseline (recorded, not used in any decision yet)
+- [~] Stop for review (user commits)
 
 ## Phase 5 — Storage & API
 - [ ] SQLModel tables: User, IdentityTemplate, ActionProfile, AuthAttempt (no images)

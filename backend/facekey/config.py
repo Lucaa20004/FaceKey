@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     # ---------------------------------------------------------------- identity
     identity_threshold: float = Field(0.45, ge=-1.0, le=1.0)
     """Min cosine similarity to the enrolled template (initial default)."""
+    identity_full_similarity: float = Field(0.7, ge=-1.0, le=1.0)
+    """Similarity that earns the full identity score in the fusion (initial default)."""
     identity_check_every_n_frames: int = Field(5, ge=1)
     """Re-check identity and single-face constraint every N frames."""
     identity_det_size: int = Field(640, ge=160, le=1280, multiple_of=32)
@@ -77,6 +79,25 @@ class Settings(BaseSettings):
     """Per-user action threshold = fraction × user's mean enrolled peak."""
     activation_threshold_min: float = Field(0.3, ge=0.0, le=1.0)
     """Absolute lower bound for any per-user action threshold (initial default)."""
+    enrollment_identity_timeout_s: float = Field(60.0, gt=0)
+    """Max time to capture the neutral identity frames."""
+    enrollment_rep_timeout_s: float = Field(15.0, gt=0)
+    """Max time for one repetition of an action before it has to be repeated."""
+    enrollment_max_failed_reps: int = Field(5, ge=1)
+    """Failed repetitions in a row (same action) that end the enrollment."""
+
+    # --------------------------------------------------------------- signature
+    signature_curve_points: int = Field(32, ge=8)
+    """Points each action curve is resampled to."""
+    signature_dtw_band: float = Field(0.2, gt=0.0, le=1.0)
+    """Max DTW time shift, as a fraction of the curve length (Sakoe-Chiba band)."""
+    signature_duration_weight: float = Field(0.1, ge=0.0)
+    """Weight of |ln(duration ratio)| in the curve distance (initial default)."""
+    signature_threshold_std: float = Field(2.0, ge=0.0)
+    """Signature threshold = mean + this × std of the leave-one-out distances."""
+    signature_threshold_min: float = Field(0.05, gt=0.0)
+    signature_threshold_max: float = Field(0.2, gt=0.0)
+    """Limits of the per-user signature threshold (initial defaults)."""
 
     # --------------------------------------------------------------- challenge
     challenge_length: int = Field(3, ge=1, le=6)
@@ -136,6 +157,10 @@ class Settings(BaseSettings):
             raise ValueError("challenge_min_reaction_s must be < challenge_step_window_s")
         if self.activation_threshold_min <= self.neutral_max_activation:
             raise ValueError("activation_threshold_min must be > neutral_max_activation")
+        if self.identity_full_similarity <= self.identity_threshold:
+            raise ValueError("identity_full_similarity must be > identity_threshold")
+        if self.signature_threshold_min > self.signature_threshold_max:
+            raise ValueError("signature_threshold_min must be <= signature_threshold_max")
         if abs(self.fusion_weight_identity + self.fusion_weight_signature - 1.0) > 1e-6:
             raise ValueError("fusion weights must sum to 1.0")
         return self

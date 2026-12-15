@@ -1,7 +1,7 @@
 """Live webcam window showing facial-action scores and identity similarity, for tuning.
 
 Dev tool only. Frames are analyzed in memory and shown on screen; nothing is saved.
-The identity template captured with ``e`` lives in memory only and is lost on exit.
+Templates and signatures captured with ``e``/``s`` live in memory only and are lost on exit.
 
 Usage (from ``backend/``)::
 
@@ -9,7 +9,8 @@ Usage (from ``backend/``)::
                                         [--no-identity]
 
 Keys: ``q``/``Esc`` quit · ``e`` capture an identity template · ``x`` clear it ·
-``c`` start a random challenge · ``b`` show raw blendshape values · ``m`` toggle mirroring.
+``s`` enroll your signature · ``c`` start a random challenge · ``b`` show raw blendshape
+values · ``m`` toggle mirroring.
 
 Action bars: grey = below the minimum activation threshold, green = above it with
 conflicting actions low, orange = above it but a conflicting action is also high
@@ -23,6 +24,10 @@ Challenge (``c``): runs the real :class:`ChallengeVerifier` on the live stream w
 random 3-action challenge, showing each prompt on top of the video and the verdict
 (with the failure reason) at the end. Per-step reaction times are printed to the
 console. Uses the captured template when identity is enabled (capture it first).
+
+Enrollment (``s``): runs the real :class:`EnrollmentSession` for all six actions (identity
+capture, then 5 repetitions each). Afterwards ``c`` uses your personal thresholds and also
+shows the final decision (challenge gate + identity and signature scores).
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import argparse
 import dataclasses
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -43,8 +49,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from facekey.config import Settings, get_settings  # noqa: E402
 from facekey.core.actions import ACTIONS, ActionId, is_specific, score_all  # noqa: E402
 from facekey.core.challenge import Challenge, generate_challenge  # noqa: E402
+from facekey.core.enrollment import (  # noqa: E402
+    EnrollmentResult,
+    EnrollmentSession,
+    EnrollmentUpdate,
+)
 from facekey.core.face_analyzer import FaceAnalyzer  # noqa: E402
 from facekey.core.frame_features import FrameFeatures  # noqa: E402
+from facekey.core.fusion import Decision, decide  # noqa: E402
 from facekey.core.identity import (  # noqa: E402
     FaceEmbedder,
     FaceEmbedding,
@@ -52,6 +64,7 @@ from facekey.core.identity import (  # noqa: E402
     cosine_similarity,
     is_same_person,
 )
+from facekey.core.signature import ActionProfile, activation_thresholds  # noqa: E402
 from facekey.core.verifier import (  # noqa: E402
     ChallengeVerifier,
     VerifierResult,
@@ -142,11 +155,24 @@ class ChallengeSession:
     """How long the verdict stays on screen."""
 
     def __init__(
-        self, settings: Settings, template: np.ndarray | None, challenge: Challenge | None = None
+        self,
+        settings: Settings,
+        template: np.ndarray | None,
+        challenge: Challenge | None = None,
+        profiles: Mapping[ActionId, ActionProfile] | None = None,
     ) -> None:
-        """Create a random challenge over all six actions and its verifier."""
+        """Create a random challenge over all six actions and its verifier.
+
+        With the user's enrolled ``profiles`` it uses their personal thresholds and also
+        makes the final decision.
+        """
+        self.settings = settings
+        self.profiles = profiles
+        self.decision: Decision | None = None
         self.challenge = challenge or generate_challenge(list(ActionId), settings, time.monotonic())
-        self.verifier = ChallengeVerifier(self.challenge, settings, template)
+        self.verifier = ChallengeVerifier(
+            self.challenge, settings, template, activation_thresholds(profiles or {})
+        )
         self.update: VerifierUpdate | None = None
         self.finished_at: float | None = None
 
@@ -155,6 +181,8 @@ class ChallengeSession:
         self.update = self.verifier.process(features)
         if self.update.finished and self.finished_at is None:
             self.finished_at = features.timestamp
+            if self.profiles is not None and self.update.result is not None:
+                self.decision = decide(self.update.result, self.profiles, self.settings)
         return self.update
 
     def done_showing(self, now: float) -> bool:
@@ -187,6 +215,40 @@ def describe_result(result: VerifierResult) -> str:
     return "\n".join(lines)
 
 
+def describe_decision(decision: Decision) -> str:
+    """Multi-line console summary of the final decision and its scores."""
+    lines = ["Decision: " + ("ACCEPTED" if decision.accepted else f"DENIED ({decision.reason})")]
+    if decision.fused_score is not None:
+        steps = " ".join(f"{s:.2f}" for s in decision.step_scores)
+        lines.append(
+            f"  fused {decision.fused_score:.2f} (identity {decision.identity_score:.2f}, "
+            f"signature {decision.signature_score:.2f}; per step: {steps})"
+        )
+    return "\n".join(lines)
+
+
+def describe_enrollment(result: EnrollmentResult) -> str:
+    """Multi-line console summary of the calibrated profiles."""
+    lines = ["Enrollment complete"]
+    for action, p in result.profiles.items():
+        lines.append(
+            f"  {action:<15} activation threshold {p.activation_threshold:.2f}  "
+            f"signature threshold {p.signature_threshold:.3f}  "
+            f"reaction {p.reaction_time_s * 1000:4.0f} ms"
+        )
+    return "\n".join(lines)
+
+
+def draw_enrollment_overlay(canvas: np.ndarray, view_width: int, update: EnrollmentUpdate) -> None:
+    """Draw the enrollment instruction and progress over the top of the video."""
+    cv2.rectangle(canvas, (0, 0), (view_width, 70), (0, 0, 0), -1)
+    (w, _), _ = cv2.getTextSize(update.message, FONT, 0.9, 2)
+    origin = (max(4, (view_width - w) // 2), 38)
+    cv2.putText(canvas, update.message, origin, FONT, 0.9, WHITE, 2, cv2.LINE_AA)
+    subtitle = f"enrolling {update.action or 'identity'}: {update.completed}/{update.required}"
+    cv2.putText(canvas, subtitle, (12, 62), FONT, 0.5, GREY, 1, cv2.LINE_AA)
+
+
 def draw_challenge_overlay(canvas: np.ndarray, view_width: int, session: ChallengeSession) -> None:
     """Draw the current prompt (or the verdict) in a band over the top of the video."""
     update = session.update
@@ -195,7 +257,10 @@ def draw_challenge_overlay(canvas: np.ndarray, view_width: int, session: Challen
         title, subtitle, color = "Look at the camera", "", WHITE
     elif update.result is not None:
         result = update.result
-        if result.passed:
+        if session.decision is not None and result.passed and not session.decision.accepted:
+            title, color = f"DENIED: {session.decision.reason}", RED
+            subtitle = f"fused score {session.decision.fused_score:.2f}"
+        elif result.passed:
             title, subtitle, color = "PASSED", f"{result.duration_s:.1f}s", GREEN
         else:
             title, subtitle, color = f"FAILED: {result.reason}", result.detail, RED
@@ -330,6 +395,9 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
     cap = open_camera(camera, width, height)
     show_raw, mirror = False, True
     session: ChallengeSession | None = None
+    enrollment: EnrollmentSession | None = None
+    enroll_update: EnrollmentUpdate | None = None
+    profiles: Mapping[ActionId, ActionProfile] | None = None
     fps, last = 0.0, time.monotonic()
     try:
         with FaceAnalyzer.from_settings(settings) as analyzer:
@@ -346,14 +414,31 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
                     update = session.feed(features)
                     if update.finished and session.finished_at == now:
                         print(describe_result(update.result))
+                        if session.decision is not None:
+                            print(describe_decision(session.decision))
                     if session.done_showing(now):
                         session = None
+                if enrollment is not None:
+                    enroll_update = enrollment.process(features)
+                    if enroll_update.rep_failure is not None:
+                        print(f"Repetition failed: {enroll_update.rep_failure}")
+                    if enroll_update.result is not None:
+                        profiles = enroll_update.result.profiles
+                        if identity is not None:
+                            identity.template = enroll_update.result.identity_template
+                        print(describe_enrollment(enroll_update.result))
+                    elif enroll_update.finished:
+                        print(f"Enrollment failed: {enroll_update.failure} {enroll_update.action}")
+                    if enroll_update.finished:
+                        enrollment, enroll_update = None, None
                 fps = 0.9 * fps + 0.1 / max(now - last, 1e-6)
                 last = now
                 panel = draw_panel(frame.shape[0], features, fps, settings, show_raw, identity)
                 canvas = compose(frame, panel, mirror)
                 if session is not None:
                     draw_challenge_overlay(canvas, frame.shape[1], session)
+                if enroll_update is not None:
+                    draw_enrollment_overlay(canvas, frame.shape[1], enroll_update)
                 cv2.imshow(WINDOW, canvas)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
@@ -362,16 +447,28 @@ def run(camera: int, width: int, height: int, use_identity: bool) -> None:
                     show_raw = not show_raw
                 if key == ord("m"):
                     mirror = not mirror
-                if identity is not None and key == ord("e"):
-                    identity.start_capture()
-                if identity is not None and key == ord("x"):
-                    identity.clear()
+                if enrollment is not None:
+                    continue  # no other capture or challenge while enrolling
+                if identity is not None and key in (ord("e"), ord("x")):
+                    profiles = None  # a signature belongs to the template it was enrolled with
+                    if key == ord("e"):
+                        identity.start_capture()
+                    else:
+                        identity.clear()
+                if key == ord("s") and session is None:
+                    if identity is None:
+                        print("Enrollment needs face recognition (run without --no-identity).")
+                    else:
+                        profiles = None
+                        identity.start_capture()  # embeds every frame during the capture
+                        enrollment = EnrollmentSession(list(ActionId), settings)
+                        print("Enrollment started: look at the camera with a relaxed face")
                 if key == ord("c") and session is None:
                     if identity is not None and identity.template is None:
                         print("Capture an identity template first (press 'e').")
                     else:
                         template = identity.template if identity is not None else None
-                        session = ChallengeSession(settings, template)
+                        session = ChallengeSession(settings, template, profiles=profiles)
                         print(f"Challenge started (nonce {session.challenge.nonce[:8]}...)")
     finally:
         cap.release()
