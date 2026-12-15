@@ -58,7 +58,23 @@ class Settings(BaseSettings):
     # ----------------------------------------------------------------- storage
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'facekey.db').as_posix()}"
     encryption_key: SecretStr | None = None
-    """Fernet key for template encryption. Required from Phase 5 on."""
+    """Fernet key for template encryption. Without it the API refuses to store anything."""
+
+    # --------------------------------------------------------------------- PIN
+    pin_min_length: int = Field(6, ge=4, le=12)
+    """Min digits of a new PIN."""
+    pin_hash_log2_n: int = Field(15, ge=10, le=20)
+    """scrypt cost of PIN hashes (N = 2^this); higher = slower to guess."""
+
+    # ------------------------------------------------------------- web sockets
+    ws_start_timeout_s: float = Field(10.0, gt=0)
+    """Max time for the client to send its first message."""
+    ws_idle_timeout_s: float = Field(5.0, gt=0)
+    """Max wait for the next frame before the connection is closed."""
+    ws_max_frame_bytes: int = Field(1_000_000, gt=0)
+    """Largest accepted JPEG file (a 640x480 frame is about 50 kB)."""
+    ws_max_frame_pixels: int = Field(1920 * 1080, gt=0)
+    """Largest accepted image; checked before decoding."""
 
     # ---------------------------------------------------------------- identity
     identity_threshold: float = Field(0.45, ge=-1.0, le=1.0)

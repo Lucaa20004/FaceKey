@@ -56,21 +56,22 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [ ] Try enrollment live (`s`, then `c`) with several people; tune signature and fusion settings (team)
 - [ ] Action scores clip at 1.0, which hides intensity differences between people: raise the `SCORE_RANGES` ceilings where normal peaks saturate (team, with the Phase 1 tuning)
 - [ ] Decide whether to use the neutral baseline (recorded, not used in any decision yet)
-- [~] Stop for review (user commits)
+- [x] Stop for review (user commits)
 
-## Phase 5 — Storage & API
-- [ ] SQLModel tables: User, IdentityTemplate, ActionProfile, AuthAttempt (no images)
-- [ ] Fernet encryption of all templates; key from `.env`
-- [ ] REST: create user, list enabled actions, delete account (removes all data)
-- [ ] WebSocket `/ws/enroll` and `/ws/auth` (frames in, instructions/status out)
-- [ ] Lockout after N failed attempts; PIN fallback endpoint
-- [ ] API tests
-- [ ] Stop for review
+## Phase 5 — Storage & API  (branch `phase-5-storage-api`)
+- [x] SQLModel tables: User, IdentityTemplate, ActionProfile, AuthAttempt (no images)
+- [x] Fernet encryption of all templates; key from `.env`
+- [x] REST: create user, list enabled actions, delete account (removes all data)
+- [x] WebSocket `/ws/enroll` and `/ws/auth` (frames in, instructions/status out)
+- [x] Lockout after N failed attempts; PIN fallback endpoint
+- [x] API tests
+- [~] Stop for review (user commits)
 
 ## Phase 6 — Frontend flows
 - [ ] Enrollment wizard (account, choose actions you can perform, identity capture, guided action reps)
 - [ ] Authentication screen: big instruction text, countdown per step, progress for 3 steps, result screen
 - [ ] Demo "protected action" page for a fictional bank (e.g. "Confirm transfer" triggers FaceKey)
+  - The server must check the login itself (e.g. a short-lived single-use approval issued by `/ws/auth` and `/api/auth/pin`); never trust the browser saying "accepted"
 - [ ] Dev debug overlay (live action scores, verifier state)
 - [ ] Clear privacy notice at enrollment (what is stored, what is not)
 - [ ] Stop for review
