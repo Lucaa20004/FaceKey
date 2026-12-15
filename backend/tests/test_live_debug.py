@@ -9,7 +9,7 @@ from facekey.config import Settings
 from facekey.core.actions import ActionId, score_all
 from facekey.core.frame_features import FrameFeatures
 from facekey.core.identity import FaceEmbedding, l2_normalize
-from tests.synthetic import ME, Person, neutral, pose, simulate
+from tests.synthetic import ME, Person, StyledPerson, neutral, pose, simulate, simulate_enrollment
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "live_debug.py"
 _spec = importlib.util.spec_from_file_location("live_debug", _SCRIPT)
@@ -176,3 +176,35 @@ def test_challenge_overlay_draws_every_state() -> None:
     assert session.update is not None and session.update.finished
     live_debug.draw_challenge_overlay(canvas, 640, session)
     assert canvas[:70, :640].any()
+
+
+# ----------------------------------------------------------------- enrollment mode
+def test_enrollment_then_challenge_with_decision() -> None:
+    """Profiles from a live enrollment make the challenge session decide and report."""
+    session = live_debug.EnrollmentSession(list(ActionId), SETTINGS)
+    last, updates = simulate_enrollment(session, StyledPerson(seed=1))
+    assert last.result is not None
+    assert live_debug.describe_enrollment(last.result).count("signature threshold") == 6
+    canvas = np.zeros((480, 640 + live_debug.PANEL_WIDTH, 3), np.uint8)
+    for update in (updates[0], next(u for u in updates if u.prompt_started)):
+        live_debug.draw_enrollment_overlay(canvas, 640, update)
+    assert canvas[:70, :640].any()
+
+    challenge = live_debug.ChallengeSession(
+        SETTINGS, last.result.identity_template, profiles=last.result.profiles
+    )
+
+    class Adapter:
+        """Lets simulate() drive the session like a verifier."""
+
+        process = staticmethod(challenge.feed)
+
+        @property
+        def current_step(self):
+            """The session verifier's current step."""
+            return challenge.verifier.current_step
+
+    simulate(Adapter(), StyledPerson(seed=2), start=challenge.challenge.created_at)
+    assert challenge.decision is not None and challenge.decision.accepted
+    assert "ACCEPTED" in live_debug.describe_decision(challenge.decision)
+    live_debug.draw_challenge_overlay(canvas, 640, challenge)

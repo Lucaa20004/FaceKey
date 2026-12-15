@@ -44,6 +44,8 @@ def test_empty_env_value_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
         {"challenge_min_reaction_s": 2.0, "challenge_step_window_s": 1.5},
         {"challenge_length": 7},
         {"identity_threshold": 1.5},
+        {"identity_threshold": 0.7, "identity_full_similarity": 0.7},
+        {"signature_threshold_min": 0.3, "signature_threshold_max": 0.2},
         {"activation_threshold_min": 0.2, "neutral_max_activation": 0.2},
     ],
 )

@@ -77,6 +77,13 @@ Beware of camera mirroring when interpreting left/right blendshapes.
    - signature acceptance threshold (from leave-one-out DTW distances between the user's own repetitions).
 6. Encrypt and store everything. No images are stored.
 
+**Implementation** (`enrollment.py`, pure state machine `IDENTITY → ACTIONS → DONE` / `FAILED`):
+- Only neutral frames with exactly one face count towards the template and the baseline. If a different face appears during the capture, the capture starts again.
+- Each repetition is a **one-step challenge run through the real verifier**, with the new identity template. Enrolled and authentication curves are recorded under the same rules, and nobody else can contribute repetitions. There is no per-step window, only `enrollment_rep_timeout_s`.
+- A failed repetition is repeated. After `enrollment_max_failed_reps` failures in a row the enrollment fails and names the action, so the user can disable it.
+- At least `challenge_length` enabled actions are required (`NotEnoughActionsError`, PIN fallback only).
+- The neutral baseline is recorded but **not used in any decision yet**.
+
 ### 4.2 Authentication (challenge–response)
 1. Client opens a WebSocket session. Server creates a **challenge** using `secrets`: random nonce, 3 distinct actions from the user's enabled set in random order, expiry time, per-step time windows.
 2. Server checks **identity** on the first frames (cosine similarity ≥ threshold), then re-checks **every ~5th frame** that it is the same person and that **exactly one face** is visible.
@@ -89,6 +96,18 @@ Beware of camera mirroring when interpreting left/right blendshapes.
 4. **Behavior layer:** each performed action curve is compared with the user's enrolled curves via DTW → signature score.
 5. **Decision:** the challenge is a hard gate (fail → deny). If passed, `fused = w_id · identity_score + w_sig · signature_score` (defaults 0.6 / 0.4) must be ≥ threshold.
 6. Log the attempt (scores, timings, result; **no images**). Lock out after N failed attempts; offer PIN fallback.
+
+**Signature score** (`signature.py`):
+1. *Curve:* the uninterrupted stretch above the neutral level around the apex, from onset to offset, resampled to `signature_curve_points` points. Intensity is not rescaled, because it is part of the signature.
+2. *Distance:* normalized DTW distance (Sakoe-Chiba band `signature_dtw_band`) + `signature_duration_weight` · |ln(duration ratio)|. The distance to the user is the median over the enrolled repetitions.
+3. *Per-user threshold:* mean + `signature_threshold_std` · std of the leave-one-out distances, limited to [`signature_threshold_min`, `signature_threshold_max`].
+4. *Score per step:* `1 − distance / (2 · threshold)`, clipped to 0..1, so the threshold itself scores 0.5. The signature score is the mean over the steps. Reaction time is stored but not scored.
+
+**Identity score** (`fusion.py`): the mean similarity of the attempt, mapped linearly so `identity_threshold` → 0.5 and `identity_full_similarity` → 1.0 (clipped). A raw cosine cannot be fused directly, since the same person rarely gets close to 1.
+
+**Known limitations:**
+- Action scores are clipped at 1.0 (`SCORE_RANGES` ceilings). Two people who both exceed the ceiling look equally strong, which weakens the signature. Tune the ceilings so that normal peaks stay below 1.
+- With a perfect identity score and the default weights, a signature score of 0.25 is enough to be accepted. Weights, thresholds and limits are initial defaults, checked on simulated people only; tune them on real data (Phase 7).
 
 ### 4.3 Verifier architecture
 The verification logic is a **pure-Python state machine that consumes timestamped `FrameFeatures`** (timestamp, face count, blendshapes, optional embedding). It contains no FastAPI and no camera access. This makes it unit-testable with synthetic data and lets the evaluation harness feed recorded videos through exactly the same code.
@@ -113,7 +132,7 @@ Timestamps are the **server's** monotonic receive time, never a time sent by the
 | `NOT_SPECIFIC` | a conflicting action ≥ `specificity_max_conflict` while the target was active |
 | `TIMEOUT` | target not reached within the step window (or only as a one-frame spike). *Not raised while the window is disabled.* |
 
-Each completed step records prompt/onset/reach/completion times, peak score, max conflict and the activation **curve** (seconds since prompt, score), used by the behavior layer (Phase 4).
+Each completed step records prompt/onset/reach/completion times, peak score, max conflict and the activation **curve** (seconds since prompt, score), used by the behavior layer (§4.2).
 
 > ⚠️ **Temporarily disabled: per-step time limit.** `challenge_step_window_s` defaults to `None`, so after a prompt there is no limit on how long the user may take to perform the action. The brief's 1.5 s felt too short during live testing while the action scores are still untuned. Every challenge still ends at the overall expiry (`challenge_expiry_s`, 30 s), so a photo fails with `EXPIRED` instead of `TIMEOUT`. Re-enable it before the evaluation (Phase 7) by setting e.g. `FACEKEY_CHALLENGE_STEP_WINDOW_S=2.5`. The window limits how long an attacker has to respond to a prompt, for example with a real-time deepfake.
 
