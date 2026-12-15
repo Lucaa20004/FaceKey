@@ -7,11 +7,19 @@ Run with::
 
 from __future__ import annotations
 
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from facekey import __version__
+from facekey.api import routes_users, ws_auth, ws_enroll
+from facekey.api.errors import install_error_handlers
+from facekey.api.frames import FrameProcessor
+from facekey.api.runtime import Runtime
 from facekey.config import Settings, get_settings
 
 
@@ -24,12 +32,24 @@ class HealthResponse(BaseModel):
     """Which required model files are present locally."""
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the FastAPI application (factory, so tests can inject settings)."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    processor_factory: Callable[[], FrameProcessor] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> FastAPI:
+    """Build the FastAPI application (factory, so tests can inject everything)."""
     settings = settings or get_settings()
+    runtime = Runtime(settings, processor_factory, clock)
 
-    app = FastAPI(title="FaceKey", version=__version__)
-    app.state.settings = settings
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        """Close the database when the server stops."""
+        yield
+        runtime.close()
+
+    app = FastAPI(title="FaceKey", version=__version__, lifespan=lifespan)
+    app.state.runtime = runtime
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -49,6 +69,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
         )
 
+    install_error_handlers(app)
+    app.include_router(routes_users.router)
+    app.include_router(ws_enroll.router)
+    app.include_router(ws_auth.router)
     return app
 
 

@@ -136,6 +136,42 @@ Each completed step records prompt/onset/reach/completion times, peak score, max
 
 > ⚠️ **Temporarily disabled: per-step time limit.** `challenge_step_window_s` defaults to `None`, so after a prompt there is no limit on how long the user may take to perform the action. The brief's 1.5 s felt too short during live testing while the action scores are still untuned. Every challenge still ends at the overall expiry (`challenge_expiry_s`, 30 s), so a photo fails with `EXPIRED` instead of `TIMEOUT`. Re-enable it before the evaluation (Phase 7) by setting e.g. `FACEKEY_CHALLENGE_STEP_WINDOW_S=2.5`. The window limits how long an attacker has to respond to a prompt, for example with a real-time deepfake.
 
+### 4.4 Storage
+SQLite tables (`storage/models.py`): `User`, `IdentityTemplate`, `ActionProfile`, `AuthAttempt`. There is no column for images.
+- Identity template, neutral baseline, action profiles and the PIN hash are **Fernet-encrypted** with `FACEKEY_ENCRYPTION_KEY`. Each value is bound to its user and purpose, so copying an encrypted template into another user's row does not work. Without a valid key the API answers `NO_ENCRYPTION_KEY` (503); there is no unencrypted fallback.
+- PINs (at least `pin_min_length` digits) are hashed with salted scrypt.
+- Deleting an account removes its rows from all tables, including the attempt log. SQLite overwrites the deleted data (`secure_delete`).
+- `AuthAttempt` is not encrypted. It holds time, method, result, reason, scores and reaction times.
+
+**Lockout:** after `max_failed_attempts` failures in a row the method is locked for `lockout_duration_s`. Face and PIN are counted separately, so the PIN stays available as a fallback and cannot be guessed without limit either. A correct PIN also lifts a face lock. Locks survive a restart.
+
+### 4.5 API
+REST (errors are `{"code", "message", "retry_after_s"?}`):
+
+| Request | Purpose |
+|---|---|
+| `GET /api/actions` | the six actions with their instructions |
+| `POST /api/users` | create an account: `username`, `pin`, `enabled_actions` |
+| `GET /api/users/{username}` | enabled actions, `enrolled`, `can_use_face` |
+| `DELETE /api/users/{username}` | delete all data; PIN in the `X-FaceKey-PIN` header |
+| `POST /api/auth/pin` | PIN fallback |
+
+WebSockets `/ws/enroll` and `/ws/auth`:
+1. Client: `{"type": "start", "username", "pin"?, "actions"?}`. Enrollment requires the PIN; `actions` optionally replaces the enabled actions.
+2. Server: `{"type": "ready", ...}` once the models are loaded.
+3. Client: JPEG frames as binary messages, nothing else. Server: a `status` message with the current instruction after every analyzed frame.
+4. Server: `result`, or `error` with a `code`, then it closes the connection.
+
+Rules:
+- Frames are timestamped on arrival with the server's clock. If they arrive faster than they can be analyzed, only the newest is kept.
+- The client learns only the current instruction. Scores are sent only with `FACEKEY_DEBUG=true`.
+- Once the first instruction has been shown, the attempt counts. Disconnecting is logged as `ABORTED` and counts as a failure, otherwise an attacker could retry until a convenient challenge comes up.
+- One session per user at a time, for the same reason.
+- Connections from web pages whose origin is not in `cors_origins` are refused (CORS does not cover WebSockets).
+- Frame size is limited, and image dimensions are checked before decoding.
+
+**Known limitation:** a successful login is only reported to the client and logged. The demo bank page (Phase 6) must not rely on the browser saying "accepted"; its server side needs its own proof, e.g. a short-lived single-use approval issued with the result.
+
 ## 5. Repository structure
 
 ```
@@ -168,6 +204,10 @@ FaceKey/
         repository.py
       api/
         main.py             # FastAPI app
+        runtime.py          # shared state: settings, database, models
+        errors.py           # internal errors -> client errors
+        frames.py           # JPEG -> FrameFeatures
+        streaming.py        # WebSocket protocol shared by both sockets
         routes_users.py
         ws_enroll.py
         ws_auth.py

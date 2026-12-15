@@ -11,6 +11,8 @@ dependencies = [
     "numpy>=2.4.6",
     "insightface>=2.1",
     "onnxruntime>=1.32.0",
+    "sqlmodel>=0.0.50",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]

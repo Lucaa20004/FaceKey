@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 4** — action detection, identity layer, challenge engine, enrollment, behavior signature and the final decision, all usable in a live debug window. Storage, API and the web flows come next.
+> Status: **Phase 5** — all three layers work in a live debug window, and the backend offers encrypted storage, accounts, enrollment and authentication through REST and WebSockets. The web pages for them come next.
 
 ## Prerequisites
 
@@ -29,8 +29,9 @@ InsightFace 2.1 ships a ready-made wheel, so no C++ build tools are needed (olde
 cd backend
 uv sync
 
-# 2. Local config (optional in Phase 0; required from Phase 5 for the encryption key)
+# 2. Local config. Generate an encryption key and paste it after FACEKEY_ENCRYPTION_KEY= in .env
 cp .env.example .env
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
 # 3. Model files -> backend/models/ (gitignored)
 uv run python scripts/download_models.py --insightface   # ~4 MB MediaPipe + ~340 MB face recognition
@@ -59,6 +60,8 @@ npm run dev
 Or `make backend` / `make frontend`.
 
 Open <http://localhost:5173>, allow camera access. The page shows your webcam feed and a badge with the backend status (`GET /health`, proxied by Vite). Check the backend directly at <http://127.0.0.1:8000/health> or the API docs at <http://127.0.0.1:8000/docs>.
+
+The API is described in [docs/SPEC.md](docs/SPEC.md) §4.5. Without an encryption key the server starts, but every request that needs the database answers `NO_ENCRYPTION_KEY`. Keep the key: if it is lost, stored data cannot be read and all accounts must be created again. To start from scratch, stop the backend and delete `backend/facekey.db`.
 
 ## Live action debug window (tuning tool)
 
