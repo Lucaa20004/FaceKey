@@ -80,12 +80,44 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [ ] Try the whole flow with real people on a webcam (team)
 - [~] Stop for review (user commits)
 
-## Phase 7 — Evaluation harness (research)
-- [ ] Separate **research mode** that, only with explicit consent, records sessions to a local `data/` folder (never in the product flow)
-- [ ] `scripts/evaluate.py`: feeds recorded videos through the same verifier, outputs FAR, FRR, EER, APCER, BPCER (ISO/IEC 30107-3), per-action F1, authentication time
-- [ ] Attack scenarios: printed photo, photo on screen, video replay (including actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards)
-- [ ] Experiments E1–E6: face recognition only vs + challenge vs full system; robustness (light, head angle, distance); fairness (error rates per demographic group); usability (SUS questionnaire page, average time)
-- [ ] Results report (tables + charts) for the paper
+## Phase 7 — Evaluation (research)
+Split into three parts, because the recordings need real people and a tuned system:
+**7a** builds the tools, **7b** tunes the system and records people, **7c** runs the experiments and writes the results.
+
+### Phase 7a — Evaluation tools  (branch `phase-7a-evaluation-harness`)
+- [x] Separate **research mode** (`backend/research/`, `scripts/record_session.py`) that, only with explicit consent, records sessions to a local `data/` folder. The product never imports it (tested)
+- [x] Consent on file per participant, with separate consent for attacks and deepfakes; withdrawing deletes every recording involving the person
+- [x] `scripts/evaluate.py`: feeds recorded videos through the same verifier, outputs FAR, FRR, EER, APCER, BPCER (ISO/IEC 30107-3), per-action F1, authentication time
+- [x] Recordings whose prompts would move under changed settings are detected and left out
+- [x] Attack types: printed photo, photo on screen, video replay, mask, deepfake
+- [x] Experiments E1–E6 in the report: face only vs + challenge vs full system (E1–E3), robustness by condition (E4), fairness by self-reported group (E5), time and SUS questionnaire (E6)
+- [x] Report generator (Markdown tables, PNG/PDF charts, CSV), tested with simulated people
+- [~] Stop for review (user commits)
+
+### Phase 7b — Tuning and recordings
+Tools (branch `phase-7b-tuning-tools`):
+- [x] Calibration recordings on a fixed clock, and `scripts/tune.py`: suggests `SCORE_RANGES` and conflict lists, with a preview for people who were not used
+- [x] Guided session (`record_session.py session P01`): consent, enrollment, all attempts, questionnaire; can be interrupted and continued
+- [x] Technical quality check after each recording (frame rate, light, face size, usable for the evaluation); discarded recordings are counted
+- [x] `record_session.py status`: what is still missing; fixed names for the conditions
+- [x] Tuning group is left out of the results automatically; changed `SCORE_RANGES` are mentioned in the report
+- [x] Draft of the study protocol: `docs/STUDY_PROTOCOL.md`
+- [~] Stop for review (user commits)
+
+Study (team, see the protocol):
+- [ ] Supervisor checks the protocol and the consent text (`backend/research/consent.py`); ethics approval if required
+- [ ] Pilot with one team member
+- [ ] Tuning group: calibrations, then tune `SCORE_RANGES`, conflict lists and timings
+- [ ] Re-enable the per-step time limit (see Phase 3), then freeze all settings
+- [ ] Test group: full sessions, also with dim light, larger distance and turned head
+- [ ] Record attacks: printed photo, photo on screen, video replay (including actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards)
+- [ ] Record impostors
+- [ ] Stop for review
+
+### Phase 7c — Experiments and results
+- [ ] Run E1–E6 on the recordings of the test group
+- [ ] Results report (tables + charts) for the paper, including limitations
+- [ ] Delete deepfakes (`record_session.py delete-attacks deepfake`), and all recordings at the end of the study
 - [ ] Stop for review
 
 ## Later / optional extensions

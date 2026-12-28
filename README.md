@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 6** — the web page covers enrollment, a demo bank transfer confirmed by face or PIN, and account deletion. Evaluation (Phase 7) comes next.
+> Status: **Phase 7b** — the web page and all tools for recording, tuning and evaluation exist. Next: tuning and recordings with real people, then the experiments (7c).
 
 ## Prerequisites
 
@@ -88,6 +88,27 @@ uv run python scripts/live_debug.py        # or: make debug
 - Nothing is recorded or saved.
 
 To tune an action, change its `SCORE_RANGES` entry or its score function in `backend/facekey/core/actions.py`.
+
+## Research recordings and evaluation
+
+Only for the study, with written or typed consent of every participant. This is separate from the app, and the only part that saves video (to `backend/data/`, gitignored and **not encrypted**).
+
+Follow [docs/STUDY_PROTOCOL.md](docs/STUDY_PROTOCOL.md). In short:
+
+```bash
+cd backend
+uv run python scripts/record_session.py session T01 --tuning   # tuning group (codes, never names)
+uv run python scripts/tune.py                                  # suggests SCORE_RANGES
+
+uv run python scripts/record_session.py session P01            # test group, guided; continues if stopped
+uv run python scripts/record_session.py attack P02 --claims P01 --type printed_photo
+uv run python scripts/record_session.py status                 # what is missing
+uv run python scripts/record_session.py delete P01             # withdraw consent
+
+uv run python scripts/evaluate.py                              # report, without the tuning group
+```
+
+The report is written to `backend/data/reports/<date>/report.md`, with charts and `attempts.csv`. The first run analyzes all images and is slow; later runs with other thresholds are fast. Tune and re-enable the per-step time limit **before** recording: if a setting changes when the prompts appear, old recordings cannot be used (docs/SPEC.md §6.2).
 
 ## Test & lint
 

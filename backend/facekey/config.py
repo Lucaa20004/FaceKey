@@ -169,6 +169,21 @@ class Settings(BaseSettings):
     max_failed_attempts: int = Field(5, ge=1)
     lockout_duration_s: float = Field(300.0, ge=0)
 
+    # ------------------------------------------- research (evaluation only, never product)
+    research_data_dir: Path = BACKEND_DIR / "data"
+    """Where the separate research mode keeps recordings made with consent (gitignored)."""
+    research_prompt_tolerance_s: float = Field(0.15, ge=0)
+    """A replayed prompt may differ this much from the recorded one, else it is excluded."""
+    research_calibration_reps: int = Field(3, ge=1)
+    """How often each action is performed in a calibration recording."""
+    research_calibration_relax_s: float = Field(2.5, gt=1.0)
+    research_calibration_hold_s: float = Field(2.0, gt=0.5)
+    """Fixed clock of a calibration: relax, then perform the action."""
+    research_min_fps: float = Field(10.0, gt=0)
+    research_min_brightness: float = Field(60.0, ge=0, le=255)
+    research_min_face_height: float = Field(0.25, ge=0, le=1)
+    """Quality warnings after a recording (face height as a share of the picture)."""
+
     @model_validator(mode="after")
     def _check_consistency(self) -> Settings:
         """Reject combinations of values that contradict each other."""

@@ -25,7 +25,7 @@ The full specification is in [docs/SPEC.md](docs/SPEC.md). Progress is tracked i
 
 ## Layout
 ```
-backend/   pyproject.toml, facekey/ (config, core/, storage/, api/), scripts/, tests/, models/ (gitignored)
+backend/   pyproject.toml, facekey/ (config, core/, storage/, api/), research/ (evaluation only; facekey must never import it), scripts/, tests/, models/ (gitignored)
 frontend/  Vite React TS app
 docs/      SPEC.md, ARCHITECTURE.md
 ```
