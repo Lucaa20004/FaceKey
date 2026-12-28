@@ -231,8 +231,15 @@ FaceKey/
         ws_enroll.py
         ws_auth.py
     models/                 # downloaded model files (gitignored)
+    research/               # evaluation only, never imported by facekey
+      consent.py, dataset.py  # consent text, recordings and their deletion
+      recorder.py, replay.py  # record a session, verify it again
+      analysis.py, metrics.py, report.py
+      tuning.py, plan.py, quality.py  # Phase 7b
     scripts/
       download_models.py
+      record_session.py     # research recordings (with consent)
+      tune.py               # suggests score ranges
       live_debug.py         # OpenCV webcam window with live blendshape bars
       evaluate.py           # offline evaluation harness
     tests/
@@ -245,10 +252,47 @@ FaceKey/
 ```
 
 ## 6. Evaluation (research, Phase 7)
-- Separate **research mode** that records sessions to local `data/` only with explicit consent (never in the product flow).
-- `scripts/evaluate.py` feeds recorded videos through the same verifier; reports FAR, FRR, EER, APCER, BPCER (ISO/IEC 30107-3), per-action F1, authentication time.
-- Attack scenarios: printed photo, photo on screen, video replay (incl. actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards).
-- Experiments E1–E6: face recognition only vs. + challenge vs. full system; robustness (light, head angle, distance); fairness (error rates per demographic group); usability (SUS questionnaire, average time).
+Split into 7a (tools), 7b (tuning and recordings) and 7c (experiments and results); see TODO.md.
+
+### 6.1 Research mode
+`backend/research/` and `scripts/record_session.py` are separate from the product: `facekey` never imports them. It is the only code that writes images, and only to `data/` (gitignored).
+- Participants have a code (`P01`), never a name. Without consent on file nothing can be recorded. Attacks and deepfakes of a person need their separate consent.
+- A recording stays in memory until somebody confirms that it may be kept.
+- Recordings and cached face embeddings in `data/` are **not encrypted** (the consent text says so). Use an encrypted disk.
+- Withdrawing consent deletes the person and every session they performed or were claimed in.
+- Frames are encoded and analyzed as in the product. During a recorded authentication the identity is not checked live, so that impostor recordings do not stop at the first frame.
+
+### 6.2 Replay
+`scripts/evaluate.py` feeds the recorded frames through the product's analysis, verifier and decision with the **current** settings. A person reacts to the prompts they saw, so a replay is only valid if the same prompts appear at the same time (± `research_prompt_tolerance_s`). Otherwise the attempt is `MISALIGNED`; if the recording ends before a verdict it is `INCONCLUSIVE`. Both are reported and left out of the rates.
+- Can be changed after recording: identity, signature and fusion thresholds, a shorter step window or expiry.
+- Usually needs new recordings: neutral level, neutral duration, activation thresholds, `SCORE_RANGES`.
+
+### 6.3 Tuning and study plan (7b)
+- **Calibration** (`CalibrationDriver`): the instructions follow a fixed clock instead of the detection. An enrollment cannot be used for tuning, because it only continues if the present ranges already understand the face.
+- **`scripts/tune.py`** compares the raw action values while relaxed and while performing, and suggests `SCORE_RANGES` (fitted to the configured neutral level and minimum threshold) and conflicts to remove. The preview judges each person with ranges made from the others. Nothing is changed automatically.
+- **Groups:** a participant is in the tuning or the test group, never both. The evaluation leaves out the tuning group.
+- **Plan** (`plan.py`): number of attempts per condition. Only one condition is changed and noted at a time. Denied attempts count like accepted ones.
+- **Quality check** (`quality.py`): technical only, it never mentions whether the person was accepted. Discarded recordings are counted and reported.
+- The procedure for the team is in [STUDY_PROTOCOL.md](STUDY_PROTOCOL.md).
+
+### 6.4 Measures
+| Measure | Definition here |
+|---|---|
+| FRR / FAR | genuine attempts denied / impostor attempts accepted, for each system |
+| Impostor attempts | recorded ones, plus every genuine session evaluated against each other enrolled person ("cross comparison") |
+| EER | of the face similarity, the signature score and the fused score (0 if the challenge failed) |
+| APCER / BPCER | the challenge alone, ignoring the identity: attacks passed (worst type) / genuine attempts failed |
+| IAPAR | attacks accepted by a whole system |
+| F1 per action | strongest action after each prompt vs the requested one, genuine sessions |
+
+All rates have 95 % Wilson intervals. They treat attempts as independent, which attempts of the same person are not, so the real uncertainty is larger.
+
+### 6.5 Experiments
+- **E1–E3:** face recognition only, + challenge, full system, on the same attempts.
+- **E4 robustness:** by recording condition (light, head angle, distance).
+- **E5 fairness:** by self-reported group.
+- **E6 usability:** authentication time and System Usability Scale.
+- **Attack scenarios:** printed photo, photo on screen, video replay (incl. actions in a different order), mask (if possible), deepfake reenactment (consented, deleted afterwards).
 
 ## 7. Definition of done (MVP)
 A user can enroll on the web page, then confirm a protected action by passing identity + a random 3-action challenge + signature check in about 5–8 seconds; a printed photo and a replayed video of the user are rejected; no images are stored; all core logic is covered by tests; the README explains how to run everything.
