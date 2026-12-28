@@ -7,8 +7,10 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from facekey.api.approvals import ApprovalStore
 from facekey.api.errors import StreamError
 from facekey.api.frames import CameraFrameProcessor, FrameProcessor, SharedEmbedder
+from facekey.api.transfers import TransferStore
 from facekey.config import Settings
 from facekey.storage.repository import Repository
 
@@ -31,6 +33,8 @@ class Runtime:
         """
         self.settings = settings
         self.clock = clock
+        self.approvals = ApprovalStore(settings.approval_ttl_s, clock)
+        self.transfers = TransferStore(settings.transfer_ttl_s, clock)
         embedder = SharedEmbedder(settings)
         self.processor_factory = processor_factory or (
             lambda: CameraFrameProcessor(settings, embedder)

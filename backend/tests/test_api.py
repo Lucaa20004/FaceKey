@@ -5,8 +5,11 @@ analysis would have found, and :class:`FakeProcessor` decodes it. Client and ser
 in lock step (one frame, one answer) on a fake clock, so the tests are repeatable.
 """
 
+import dataclasses
 import itertools
 import json
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +28,7 @@ from facekey.api.main import create_app
 from facekey.config import Settings
 from facekey.core.actions import ActionId
 from facekey.core.frame_features import FrameFeatures
+from facekey.core.identity import FaceEmbedder
 from facekey.storage.repository import Repository
 from tests.synthetic import OTHER, Person, StyledPerson, neutral, pose
 
@@ -211,6 +215,27 @@ def test_invalid_users_rejected(server: Server, body: dict) -> None:
     assert server.create_user(**({"username": "ana"} | body)).status_code == 422
 
 
+def test_invalid_input_names_the_field_but_never_repeats_the_pin(server: Server) -> None:
+    """Every error has the same form, and a mistyped PIN is not echoed."""
+    short = server.create_user(pin="12345").json()
+    assert (short["code"], short["field"]) == ("INVALID_INPUT", "pin")
+    assert str(server.settings.pin_min_length) in short["message"]
+    response = server.create_user(pin="secret77")
+    assert response.json()["field"] == "pin" and "secret77" not in response.text
+    assert server.create_user("a").json()["field"] == "username"
+    broken = server.client.post("/api/users", content="{", headers={"Content-Type": "text/json"})
+    assert broken.status_code == 422 and broken.json()["code"] == "INVALID_INPUT"
+
+
+def test_public_config_has_no_thresholds(server: Server) -> None:
+    """The web page learns only what it needs."""
+    assert server.client.get("/api/config").json() == {
+        "pin_min_length": 6,
+        "challenge_length": 3,
+        "debug": False,
+    }
+
+
 def test_pin_lockout_over_rest(server: Server) -> None:
     """Wrong PINs give 401, then 429 with Retry-After, even for the right PIN."""
     server.create_user()
@@ -310,7 +335,8 @@ def test_debug_mode_sends_scores(tmp_path: Path) -> None:
     """The dev overlay gets live scores, only when debug is on."""
     server = make_server(make_settings(tmp_path, debug=True))
     server.create_user()
-    assert run_enroll(server, StyledPerson(seed=1))[-1]["success"]
+    enrollment = run_enroll(server, StyledPerson(seed=1))
+    assert enrollment[-1]["success"] and any(m.get("scores") for m in enrollment)
     messages = run_auth(server, StyledPerson(seed=2))
     assert any(m.get("scores") for m in messages)
     assert messages[-1]["debug"]["fused_score"] > 0
@@ -437,6 +463,135 @@ def test_oversized_frame(tmp_path: Path) -> None:
         assert ws.receive_json()["code"] == "FRAME_TOO_LARGE"
 
 
+# =============================================================== robustness
+def test_server_crash_during_a_challenge_counts_and_frees_the_user(
+    enrolled: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected error never accepts, is logged, and does not leave the user BUSY."""
+    person = StyledPerson()
+    crash = False
+
+    def process(self: FakeProcessor, data: bytes, timestamp: float, *, embed: bool):
+        """Work normally until told to crash."""
+        if crash:
+            raise RuntimeError("model crashed")
+        return original(self, data, timestamp, embed=embed)
+
+    original = FakeProcessor.process
+    monkeypatch.setattr(FakeProcessor, "process", process)
+
+    def crash_after_prompt(message: dict) -> bool:
+        """Crash on the frame after the first prompt; never disconnect."""
+        nonlocal crash
+        crash = crash or bool(message.get("prompt_started"))
+        return False
+
+    with pytest.raises((RuntimeError, WebSocketDisconnect)):
+        run_auth(enrolled, person, stop=crash_after_prompt)
+    attempts = enrolled.repository.attempts(enrolled.repository.get_user("ana").id)
+    assert (attempts[-1].accepted, attempts[-1].reason) == (False, "ABORTED")
+    crash = False
+    assert run_auth(enrolled, StyledPerson(seed=2))[-1]["accepted"] is True
+
+
+def test_account_deleted_during_a_challenge(enrolled: Server) -> None:
+    """A user who no longer exists is never accepted, and nothing is logged for them."""
+    user_id = enrolled.repository.get_user("ana").id
+
+    def delete_after_prompt(message: dict) -> bool:
+        """Delete the account while the challenge is running."""
+        if message.get("prompt_started") and message["step"] == 0:
+            enrolled.client.delete("/api/users/ana", headers=PIN_HEADER)
+        return False
+
+    last = run_auth(enrolled, StyledPerson(seed=2), stop=delete_after_prompt)[-1]
+    assert last["type"] == "error" and last["code"] == "USER_NOT_FOUND"
+    assert enrolled.repository.attempts(user_id) == []
+
+
+def test_only_the_newest_waiting_frame_is_analyzed(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If analysis is slower than the camera, old frames are dropped, not queued."""
+    server.create_user()
+    runtime = server.client.app.state.runtime
+    received, release, analyzed = itertools.count(1), threading.Event(), []
+    n_received = 0
+
+    def clock() -> float:
+        """Count arriving frames (the clock is read once per frame)."""
+        nonlocal n_received
+        n_received = next(received)
+        return 100.0 + n_received / FPS
+
+    def process(self: FakeProcessor, data: bytes, timestamp: float, *, embed: bool):
+        """Block until released, remembering which frames were analyzed."""
+        assert release.wait(10)
+        analyzed.append(json.loads(data)["index"])
+        return FrameFeatures(timestamp, 0, {}, None, None)
+
+    monkeypatch.setattr(runtime, "clock", clock)
+    monkeypatch.setattr(FakeProcessor, "process", process)
+    with server.client.websocket_connect("/ws/enroll") as ws:
+        try:
+            ws.send_json({"type": "start", "username": "ana", "pin": PIN})
+            assert ws.receive_json()["type"] == "ready"
+            # Frame 0 must be in analysis before the others arrive.
+            ws.send_bytes(b'{"index": 0}')
+            deadline = time.monotonic() + 10
+            while n_received < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.1)
+            for index in range(1, 6):
+                ws.send_bytes(json.dumps({"index": index}).encode())
+            while n_received < 6 and time.monotonic() < deadline:
+                time.sleep(0.01)
+        finally:
+            release.set()
+        ws.receive_json()
+        ws.receive_json()
+    assert analyzed == [0, 5]
+
+
+def test_locked_pin_also_blocks_enrollment(server: Server) -> None:
+    """The enrollment socket gives no extra PIN guesses."""
+    server.create_user()
+    for _ in range(server.settings.max_failed_attempts):
+        assert run_enroll(server, StyledPerson(), pin="000000")[-1]["code"] == "WRONG_PIN"
+    locked = run_enroll(server, StyledPerson())[-1]
+    assert locked["code"] == "LOCKED" and locked["retry_after_s"] > 0
+
+
+def test_client_leaving_before_the_start_message(server: Server) -> None:
+    """Connecting and leaving at once is harmless."""
+    with server.client.websocket_connect("/ws/auth"):
+        pass
+    assert server.client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("origin", "allowed"), [("http://localhost:5173", True), ("https://evil.example", False)]
+)
+def test_only_the_frontend_may_delete_accounts(server: Server, origin: str, allowed: bool) -> None:
+    """The browser's preflight for DELETE with the PIN header passes only for our page."""
+    response = server.client.options(
+        "/api/users/ana",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "X-FaceKey-PIN",
+        },
+    )
+    assert (response.status_code == 200) is allowed
+    assert (response.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_product_flow_writes_only_the_database(enrolled: Server, tmp_path: Path) -> None:
+    """Enrolling and authenticating leave no frames or other files behind."""
+    assert run_auth(enrolled, StyledPerson(seed=2))[-1]["accepted"] is True
+    assert {f.name for f in tmp_path.rglob("*")} <= {"api.db", "api.db-journal"}
+
+
 # ================================================================ real frames
 def jpeg(width: int = 64, height: int = 48) -> bytes:
     """A plain grey JPEG."""
@@ -476,11 +631,32 @@ def test_missing_models_are_reported(tmp_path: Path) -> None:
         assert run_enroll(server, Person())[-1]["code"] == "MODELS_MISSING"
 
 
-@pytest.mark.skipif(
+def test_jpeg_size_of_unusual_headers() -> None:
+    """Padding bytes are skipped; broken segments are refused instead of looping."""
+    data = jpeg(64, 48)
+    assert jpeg_size(data[:2] + b"\xff\xff" + data[2:]) == (64, 48)
+    assert jpeg_size(b"\xff\xd8" + b"\x00" * 20) is None  # no marker
+    assert jpeg_size(b"\xff\xd8\xff\xe0" + b"\x00" * 20) is None  # segment length 0
+
+
+def test_valid_header_without_an_image() -> None:
+    """A file that only looks like a JPEG in its header is refused."""
+    data = jpeg()
+    header = data[: data.index(b"\xff\xc0") + 19]
+    assert jpeg_size(header) == (64, 48)
+    with pytest.raises(StreamError) as error:
+        decode_jpeg(header, REAL_SETTINGS)
+    assert error.value.code == "BAD_FRAME"
+
+
+needs_models = pytest.mark.skipif(
     not REAL_SETTINGS.face_landmarker_path.is_file()
     or not any(REAL_SETTINGS.insightface_model_dir.glob("*.onnx")),
     reason="models not downloaded (scripts/download_models.py --insightface)",
 )
+
+
+@needs_models
 def test_real_processor_on_sample_photo() -> None:
     """The real models find the faces of InsightFace's sample photo in a JPEG frame."""
     from insightface.data import get_image
@@ -495,3 +671,49 @@ def test_real_processor_on_sample_photo() -> None:
     assert plain.embedding is None and plain.identity_n_faces is None
     assert full.embedding is not None and full.embedding.shape == (512,)
     assert full.face_count > 1
+
+
+@needs_models
+def test_missing_landmark_model_is_reported(tmp_path: Path) -> None:
+    """Face recognition alone is not enough: both models are required."""
+    broken = REAL_SETTINGS.model_copy(update={"face_landmarker_filename": "missing.task"})
+    with pytest.raises(StreamError) as error:
+        CameraFrameProcessor(broken, SharedEmbedder(broken))
+    assert error.value.code == "MODELS_MISSING"
+
+
+@needs_models
+def test_real_photo_of_the_enrolled_person_is_denied(tmp_path: Path) -> None:
+    """Real models, whole server: a photo passes the identity check but not the challenge."""
+    from insightface.data import get_image
+
+    group = get_image("t1")
+    face = FaceEmbedder.from_settings(REAL_SETTINGS).embed_all(group)[0]
+    x0, y0, x1, y1 = (int(v) for v in face.bbox)
+    dx, dy = (x1 - x0) // 2, (y1 - y0) // 2
+    crop = group[max(0, y0 - dy) : y1 + dy, max(0, x0 - dx) : x1 + dx]
+    photo = cv2.imencode(".jpg", cv2.resize(crop, None, fx=3, fy=3))[1].tobytes()
+
+    settings = make_settings(tmp_path, models_dir=REAL_SETTINGS.models_dir, challenge_expiry_s=5)
+    with make_server(settings).client as fake_client:
+        server = Server(fake_client, settings)
+        server.create_user()
+        assert run_enroll(server, StyledPerson(seed=1))[-1]["success"]
+        user_id = server.repository.get_user("ana").id
+        stored = server.repository.load_enrollment(user_id)
+        server.repository.save_enrollment(
+            user_id, dataclasses.replace(stored, identity_template=face.embedding)
+        )
+        runtime = fake_client.app.state.runtime
+        embedder = SharedEmbedder(settings)
+        runtime.processor_factory = lambda: CameraFrameProcessor(settings, embedder)
+        messages = []
+        with fake_client.websocket_connect("/ws/auth") as ws:
+            ws.send_json({"type": "start", "username": "ana"})
+            messages.append(ws.receive_json())
+            while messages[-1]["type"] in ("ready", "status"):
+                ws.send_bytes(photo)
+                messages.append(ws.receive_json())
+        assert any(m.get("state") == "WAIT_NEUTRAL" for m in messages)  # identity accepted
+        assert messages[-1]["accepted"] is False
+        assert messages[-1]["challenge_failure"] in ("NO_NEUTRAL", "EXPIRED")

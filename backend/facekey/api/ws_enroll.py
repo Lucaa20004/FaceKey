@@ -12,15 +12,17 @@ from fastapi import APIRouter, WebSocket
 
 from facekey.api.runtime import Runtime
 from facekey.api.streaming import FrameStream, receive_start, serve
+from facekey.core.actions import score_all
 from facekey.core.enrollment import EnrollmentPhase, EnrollmentSession, EnrollmentUpdate
+from facekey.core.frame_features import FrameFeatures
 from facekey.storage.repository import WrongPinError, enabled_actions
 
 router = APIRouter()
 
 
-def status_message(update: EnrollmentUpdate) -> dict:
-    """What the client is told after a frame."""
-    return {
+def status_message(update: EnrollmentUpdate, frame: FrameFeatures, *, debug: bool) -> dict:
+    """What the client is told after a frame (action scores only in debug mode)."""
+    message = {
         "type": "status",
         "phase": update.phase,
         "message": update.message,
@@ -30,6 +32,9 @@ def status_message(update: EnrollmentUpdate) -> dict:
         "prompt_started": update.prompt_started,
         "rep_failure": update.rep_failure,
     }
+    if debug:
+        message["scores"] = score_all(frame.blendshapes) if frame.blendshapes else None
+    return message
 
 
 async def enroll(ws: WebSocket, runtime: Runtime) -> None:
@@ -47,10 +52,11 @@ async def enroll(ws: WebSocket, runtime: Runtime) -> None:
             await ws.send_json({"type": "ready", "actions": session.actions})
             while True:
                 capturing = session.phase is EnrollmentPhase.IDENTITY
-                update = session.process(await frames.next(embed=capturing))
+                frame = await frames.next(embed=capturing)
+                update = session.process(frame)
                 if update.finished:
                     break
-                await ws.send_json(status_message(update))
+                await ws.send_json(status_message(update, frame, debug=runtime.settings.debug))
         if update.result is not None:
             await asyncio.to_thread(repository.save_enrollment, user.id, update.result)
     await ws.send_json(

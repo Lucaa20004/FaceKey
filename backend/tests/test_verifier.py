@@ -337,3 +337,44 @@ def test_default_settings_have_no_window() -> None:
     """Generated challenges currently carry no per-step window (documented in config)."""
     challenge = generate_challenge(list(ActionId), SETTINGS, now=START)
     assert all(step.window_s is None for step in challenge.steps)
+
+
+def looping_video(*order: str, period: float = 2.6, action_s: float = 0.6) -> Person:
+    """A recording of the enrolled user that repeats ``order`` forever, with pauses."""
+
+    def face(t: float) -> dict:
+        """The recording's face at time t."""
+        index, offset = divmod(t - START, period)
+        performing = period - action_s <= offset
+        return pose(order[int(index) % len(order)]) if performing else neutral()
+
+    return Person(face_at=face)
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        ("OPEN_MOUTH", "SMILE", "FROWN"),
+        ("SMILE", "OPEN_MOUTH", "FROWN"),
+        ("RAISE_EYEBROWS", "SMILE", "FROWN", "OPEN_MOUTH"),
+        ("SMILE", "SMILE", "FROWN", "OPEN_MOUTH"),
+    ],
+)
+def test_looping_video_cannot_wait_for_the_right_action(order: tuple[str, ...]) -> None:
+    """Without a window a loop still fails: the first wrong action ends the challenge."""
+    result, _ = run(looping_video(*order), challenge=make_challenge(window=None))
+    assert result.reason is FailureReason.WRONG_ACTION
+
+
+def test_movement_started_in_time_but_completed_late_fails() -> None:
+    """Starting to move is not enough: the threshold must be reached within the window."""
+
+    def slow_smile(t: float) -> dict:
+        """A smile that creeps up over several seconds."""
+        amount = min(1.0, max(0.0, (t - START - 1.2) / 4))
+        smile = pose("SMILE")
+        return {n: v + amount * (smile[n] - v) for n, v in neutral().items()}
+
+    result, updates = run(Person(face_at=slow_smile), challenge=make_challenge(window=1.0))
+    assert any(u.prompt_started for u in updates)
+    assert result.reason is FailureReason.TIMEOUT

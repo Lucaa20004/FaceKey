@@ -99,6 +99,7 @@ async def run_challenge(
     frames: FrameStream,
     user_id: str,
     enrollment: StoredEnrollment,
+    transfer_id: str | None = None,
 ) -> None:
     """Issue one challenge, verify it and report the decision.
 
@@ -142,7 +143,10 @@ async def run_challenge(
             with suppress(UserNotFoundError):
                 runtime.repository.record_face_attempt(user_id, accepted=False, reason=ABORTED)
     # Only now, with the attempt safely logged, is the result sent.
-    await ws.send_json(result_message(update.result, decision, locked_for_s, debug=settings.debug))
+    message = result_message(update.result, decision, locked_for_s, debug=settings.debug)
+    if decision.accepted and transfer_id is not None:
+        message["approval"] = runtime.approvals.issue(user_id, transfer_id)
+    await ws.send_json(message)
 
 
 async def authenticate(ws: WebSocket, runtime: Runtime) -> None:
@@ -156,7 +160,7 @@ async def authenticate(ws: WebSocket, runtime: Runtime) -> None:
         if enrollment is None:
             raise StreamError("NOT_ENROLLED", "This user has not enrolled their face yet")
         async with FrameStream(ws, runtime) as frames:
-            await run_challenge(ws, runtime, frames, user.id, enrollment)
+            await run_challenge(ws, runtime, frames, user.id, enrollment, start.transfer_id)
 
 
 @router.websocket("/ws/auth")

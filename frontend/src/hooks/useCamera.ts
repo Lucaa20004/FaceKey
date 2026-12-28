@@ -24,12 +24,17 @@ export type CameraState =
  */
 export function useCamera() {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const [state, setState] = useState<CameraState>({ status: 'starting' })
+  const [state, setState] = useState<CameraState>(() =>
+    navigator.mediaDevices
+      ? { status: 'starting' }
+      : { status: 'error', message: 'not available on this page' },
+  )
 
   useEffect(() => {
     let stream: MediaStream | null = null
     let cancelled = false
 
+    if (!navigator.mediaDevices) return
     navigator.mediaDevices
       .getUserMedia(CAMERA_CONSTRAINTS)
       .then(async (s) => {

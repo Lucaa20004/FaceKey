@@ -48,6 +48,8 @@ class StartMessage(BaseModel):
     """Required for enrollment."""
     actions: list[ActionId] | None = None
     """Enrollment only: replaces the user's enabled actions."""
+    transfer_id: str | None = Field(None, max_length=64)
+    """Authentication only: the demo transfer that success should approve."""
 
 
 def origin_allowed(ws: WebSocket, allowed: list[str]) -> bool:
