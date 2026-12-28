@@ -9,7 +9,7 @@ FaceKey verifies voluntary facial **actions**, never emotions. Everything runs l
 - Rules for contributors / Claude Code: [CLAUDE.md](CLAUDE.md)
 - Branches, merge rules, code style: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-> Status: **Phase 5** — all three layers work in a live debug window, and the backend offers encrypted storage, accounts, enrollment and authentication through REST and WebSockets. The web pages for them come next.
+> Status: **Phase 6** — the web page covers enrollment, a demo bank transfer confirmed by face or PIN, and account deletion. Evaluation (Phase 7) comes next.
 
 ## Prerequisites
 
@@ -59,7 +59,13 @@ npm run dev
 
 Or `make backend` / `make frontend`.
 
-Open <http://localhost:5173>, allow camera access. The page shows your webcam feed and a badge with the backend status (`GET /health`, proxied by Vite). Check the backend directly at <http://127.0.0.1:8000/health> or the API docs at <http://127.0.0.1:8000/docs>.
+Open <http://localhost:5173> and allow camera access:
+
+1. **Set up:** accept the privacy notice, create an account with a PIN, switch off actions you cannot perform, then follow the instructions on the camera picture (5 repetitions per action).
+2. **Demo bank:** press "Confirm transfer" and perform the 3 actions shown, or use the PIN.
+3. **Account:** see what is stored, or delete everything.
+
+Set `FACEKEY_DEBUG=true` in `backend/.env` to see live action scores while you use the page. If port 5173 is taken by another project, stop that one first: the backend accepts the page only from this port. The API docs are at <http://127.0.0.1:8000/docs>.
 
 The API is described in [docs/SPEC.md](docs/SPEC.md) §4.5. Without an encryption key the server starts, but every request that needs the database answers `NO_ENCRYPTION_KEY`. Keep the key: if it is lost, stored data cannot be read and all accounts must be created again. To start from scratch, stop the backend and delete `backend/facekey.db`.
 

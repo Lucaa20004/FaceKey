@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from facekey import __version__
-from facekey.api import routes_users, ws_auth, ws_enroll
+from facekey.api import routes_bank, routes_users, ws_auth, ws_enroll
 from facekey.api.errors import install_error_handlers
 from facekey.api.frames import FrameProcessor
 from facekey.api.runtime import Runtime
@@ -71,6 +71,7 @@ def create_app(
 
     install_error_handlers(app)
     app.include_router(routes_users.router)
+    app.include_router(routes_bank.router)
     app.include_router(ws_enroll.router)
     app.include_router(ws_auth.router)
     return app

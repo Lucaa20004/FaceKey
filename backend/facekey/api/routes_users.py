@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
 
+from facekey.api.errors import InvalidInputError
 from facekey.config import Settings
 from facekey.core.actions import ACTIONS, ActionId
 from facekey.storage.models import User
@@ -61,12 +62,24 @@ class PinRequest(BaseModel):
 
     username: str = Field(max_length=64)
     pin: str = Field(max_length=64)
+    transfer_id: str | None = Field(None, max_length=64)
+    """The demo transfer that a correct PIN should approve."""
 
 
 class PinResponse(BaseModel):
     """Answer to a correct PIN (a wrong one is an error response)."""
 
     accepted: bool
+    approval: str | None = None
+    """Only if a ``transfer_id`` was sent; needed to confirm that transfer."""
+
+
+class PublicConfig(BaseModel):
+    """Settings the web page needs. Security thresholds are never included."""
+
+    pin_min_length: int
+    challenge_length: int
+    debug: bool
 
 
 def user_info(user: User, enrolled: bool, settings: Settings) -> UserInfo:
@@ -80,6 +93,16 @@ def user_info(user: User, enrolled: bool, settings: Settings) -> UserInfo:
     )
 
 
+@router.get("/config")
+def public_config(settings: AppSettings) -> PublicConfig:
+    """What the web page has to know about the server's configuration."""
+    return PublicConfig(
+        pin_min_length=settings.pin_min_length,
+        challenge_length=settings.challenge_length,
+        debug=settings.debug,
+    )
+
+
 @router.get("/actions")
 def list_actions() -> list[ActionInfo]:
     """All facial actions, so users can deselect the ones they cannot perform."""
@@ -90,7 +113,7 @@ def list_actions() -> list[ActionInfo]:
 def create_user(body: CreateUserRequest, repo: Repo, settings: AppSettings) -> UserInfo:
     """Create an account. The face is added afterwards through ``/ws/enroll``."""
     if len(body.pin) < settings.pin_min_length:
-        raise HTTPException(422, f"The PIN needs at least {settings.pin_min_length} digits")
+        raise InvalidInputError("pin", f"The PIN needs at least {settings.pin_min_length} digits")
     user = repo.create_user(body.username, body.pin, body.enabled_actions)
     return user_info(user, False, settings)
 
@@ -105,18 +128,25 @@ def get_user(username: str, repo: Repo, settings: AppSettings) -> UserInfo:
 @router.delete("/users/{username}", status_code=204)
 def delete_user(
     username: str,
+    request: Request,
     repo: Repo,
     pin: Annotated[str | None, Header(alias="X-FaceKey-PIN", max_length=64)] = None,
 ) -> Response:
     """Delete the account and all its data. Needs the PIN in ``X-FaceKey-PIN``."""
     if pin is None:
         raise WrongPinError
-    repo.delete_user(repo.check_pin(username, pin).id)
+    user_id = repo.check_pin(username, pin).id
+    repo.delete_user(user_id)
+    request.app.state.runtime.approvals.revoke_all(user_id)
+    request.app.state.runtime.transfers.forget_user(user_id)
     return Response(status_code=204)
 
 
-@router.post("/auth/pin")
-def authenticate_with_pin(body: PinRequest, repo: Repo) -> PinResponse:
+@router.post("/auth/pin", response_model_exclude_none=True)
+def authenticate_with_pin(body: PinRequest, request: Request, repo: Repo) -> PinResponse:
     """Fallback for users who cannot or do not want to use their face."""
-    repo.check_pin(body.username, body.pin)
-    return PinResponse(accepted=True)
+    user = repo.check_pin(body.username, body.pin)
+    if body.transfer_id is None:
+        return PinResponse(accepted=True)
+    approval = request.app.state.runtime.approvals.issue(user.id, body.transfer_id)
+    return PinResponse(accepted=True, approval=approval)

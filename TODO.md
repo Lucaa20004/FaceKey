@@ -43,7 +43,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [ ] Try challenges live (`live_debug.py`, key `c`) and tune timings/thresholds (team)
 - [x] Per-step time limit **temporarily disabled** (`challenge_step_window_s = None`): 1.5 s felt too short in live tests. Only the 30 s challenge expiry applies.
 - [ ] **Re-enable the per-step time limit** (e.g. 2.5 s) once the action scores are tuned, and before Phase 7 evaluation
-- [~] Stop for review (user commits)
+- [x] Stop for review (user commits)
 
 ## Phase 4 — Enrollment & behavior signature  (branch `phase4`)
 - [x] Enrollment logic: neutral baseline, 5 reps per action, curve extraction (onset/apex/offset)
@@ -65,16 +65,20 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [x] WebSocket `/ws/enroll` and `/ws/auth` (frames in, instructions/status out)
 - [x] Lockout after N failed attempts; PIN fallback endpoint
 - [x] API tests
-- [~] Stop for review (user commits)
+- [x] Extra tests: crash/account deletion mid-challenge, frame dropping, looping video, real photo against the real models, no files written, CORS preflight
+- [x] Stop for review (user commits)
 
-## Phase 6 — Frontend flows
-- [ ] Enrollment wizard (account, choose actions you can perform, identity capture, guided action reps)
-- [ ] Authentication screen: big instruction text, countdown per step, progress for 3 steps, result screen
-- [ ] Demo "protected action" page for a fictional bank (e.g. "Confirm transfer" triggers FaceKey)
+## Phase 6 — Frontend flows  (branch `phase-6-frontend`)
+- [x] Enrollment wizard (account, choose actions you can perform, identity capture, guided action reps)
+- [x] Authentication screen: big instruction text, countdown per step, progress for 3 steps, result screen
+- [x] Demo "protected action" page for a fictional bank (e.g. "Confirm transfer" triggers FaceKey)
   - The server must check the login itself (e.g. a short-lived single-use approval issued by `/ws/auth` and `/api/auth/pin`); never trust the browser saying "accepted"
-- [ ] Dev debug overlay (live action scores, verifier state)
-- [ ] Clear privacy notice at enrollment (what is stored, what is not)
-- [ ] Stop for review
+- [x] Dev debug overlay (live action scores, verifier state)
+- [x] Clear privacy notice at enrollment (what is stored, what is not)
+- [x] Every REST error has the same form (`code`, `message`, `field`); `GET /api/config`
+- [x] Account page: delete all data
+- [ ] Try the whole flow with real people on a webcam (team)
+- [~] Stop for review (user commits)
 
 ## Phase 7 — Evaluation harness (research)
 - [ ] Separate **research mode** that, only with explicit consent, records sessions to a local `data/` folder (never in the product flow)

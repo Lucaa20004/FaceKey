@@ -11,6 +11,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
+    // The backend only accepts pages from this port (FACEKEY_CORS_ORIGINS), so fail
+    // clearly if it is taken instead of silently using the next one.
+    strictPort: true,
     proxy: {
       '/health': BACKEND,
       '/api': BACKEND,

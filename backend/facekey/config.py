@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     ws_max_frame_pixels: int = Field(1920 * 1080, gt=0)
     """Largest accepted image; checked before decoding."""
 
+    # ------------------------------------------------- protected actions (demo bank)
+    approval_ttl_s: float = Field(60.0, gt=0)
+    """How long a successful authentication can be used to confirm its action."""
+    transfer_ttl_s: float = Field(300.0, gt=0)
+    """How long a prepared demo transfer waits for confirmation."""
+
     # ---------------------------------------------------------------- identity
     identity_threshold: float = Field(0.45, ge=-1.0, le=1.0)
     """Min cosine similarity to the enrolled template (initial default)."""

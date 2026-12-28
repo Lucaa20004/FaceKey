@@ -146,18 +146,21 @@ SQLite tables (`storage/models.py`): `User`, `IdentityTemplate`, `ActionProfile`
 **Lockout:** after `max_failed_attempts` failures in a row the method is locked for `lockout_duration_s`. Face and PIN are counted separately, so the PIN stays available as a fallback and cannot be guessed without limit either. A correct PIN also lifts a face lock. Locks survive a restart.
 
 ### 4.5 API
-REST (errors are `{"code", "message", "retry_after_s"?}`):
+REST (errors are `{"code", "message", "retry_after_s"?, "field"?}`; invalid input is `INVALID_INPUT` with the `field`, and never repeats the value):
 
 | Request | Purpose |
 |---|---|
+| `GET /api/config` | what the web page needs: PIN length, challenge length, debug mode (no thresholds) |
 | `GET /api/actions` | the six actions with their instructions |
 | `POST /api/users` | create an account: `username`, `pin`, `enabled_actions` |
 | `GET /api/users/{username}` | enabled actions, `enrolled`, `can_use_face` |
 | `DELETE /api/users/{username}` | delete all data; PIN in the `X-FaceKey-PIN` header |
-| `POST /api/auth/pin` | PIN fallback |
+| `POST /api/auth/pin` | PIN fallback; with `transfer_id` it returns an `approval` |
+| `POST /api/bank/transfers` | demo bank: prepare a transfer (`username`, `recipient`, `amount_cents`) |
+| `POST /api/bank/transfers/{id}/confirm` | demo bank: execute it, needs the `approval` |
 
 WebSockets `/ws/enroll` and `/ws/auth`:
-1. Client: `{"type": "start", "username", "pin"?, "actions"?}`. Enrollment requires the PIN; `actions` optionally replaces the enabled actions.
+1. Client: `{"type": "start", "username", "pin"?, "actions"?, "transfer_id"?}`. Enrollment requires the PIN; `actions` optionally replaces the enabled actions. `transfer_id` (authentication only) names the demo transfer to approve.
 2. Server: `{"type": "ready", ...}` once the models are loaded.
 3. Client: JPEG frames as binary messages, nothing else. Server: a `status` message with the current instruction after every analyzed frame.
 4. Server: `result`, or `error` with a `code`, then it closes the connection.
@@ -170,7 +173,20 @@ Rules:
 - Connections from web pages whose origin is not in `cors_origins` are refused (CORS does not cover WebSockets).
 - Frame size is limited, and image dimensions are checked before decoding.
 
-**Known limitation:** a successful login is only reported to the client and logged. The demo bank page (Phase 6) must not rely on the browser saying "accepted"; its server side needs its own proof, e.g. a short-lived single-use approval issued with the result.
+**Approvals** (`approvals.py`): the server never relies on the browser saying "accepted". A successful face or PIN check for a `transfer_id` issues a random token that
+- is bound to that user and that transfer (the stored transfer cannot be changed afterwards);
+- works once, for at most `approval_ttl_s`; a wrong use also consumes it;
+- exists only in memory, so a restart cancels all approvals and pending transfers.
+
+**Known limitation:** the demo bank has no login of its own, so anybody who can reach the local backend can *prepare* a transfer for a username. Executing it still needs that user's face or PIN.
+
+### 4.6 Web page (`frontend/`)
+- **Set up** (`#/enroll`): privacy notice with consent → account → choice of actions → guided capture. A failed action leads back to the choice of actions. With fewer than `challenge_length` actions the account is PIN-only. An existing account can capture the face again.
+- **Demo bank** (`#/bank`): "Confirm transfer" prepares the transfer, runs the authentication screen (instruction, step progress, countdown, PIN fallback) and confirms with the approval.
+- **Account** (`#/account`): what is stored, and deletion of all data.
+- The countdown shows the overall expiry, plus the per-step limit when `challenge_step_window_s` is set. It is display only; the server decides.
+- With `FACEKEY_DEBUG=true` an overlay shows the live action scores, the verifier state and the final scores.
+- The page runs on port 5173 only (`strictPort`), because the backend refuses WebSockets from other origins.
 
 ## 5. Repository structure
 
@@ -209,6 +225,9 @@ FaceKey/
         frames.py           # JPEG -> FrameFeatures
         streaming.py        # WebSocket protocol shared by both sockets
         routes_users.py
+        approvals.py        # single-use proof of authentication
+        transfers.py        # pending demo bank transfers
+        routes_bank.py
         ws_enroll.py
         ws_auth.py
     models/                 # downloaded model files (gitignored)
@@ -218,6 +237,11 @@ FaceKey/
       evaluate.py           # offline evaluation harness
     tests/
   frontend/                 # Vite React TS app
+    src/
+      lib/                  # API client, WebSocket stream, texts
+      hooks/                # camera, face stream, routing
+      components/           # camera session, verification, countdown, debug overlay
+      pages/                # home, enrollment, demo bank, account
 ```
 
 ## 6. Evaluation (research, Phase 7)
